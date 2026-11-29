@@ -77,13 +77,13 @@ describe("стих хранителей за два", () => {
     await prisma.battle.updateMany({ where: { gameId, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] } }, data: { status: "CANCELLED", resolvedAt: new Date() } });
   });
 
-  it("ставка 10: с 4 стихами ответ не отправить («Зачтено 8 из 10 стихов: осталось выучить 1»), с 5 — вызов отбит; уровень с нуля — 10", async () => {
+  it("ставка 10: с 4 стихами ответ не отправить («Выучено 4 из 5 стихов: не хватает 1»), с 5 — вызов отбит; уровень с нуля — 10", async () => {
     const b = await mkDefense(10);
     expect((await mark(b.id, "m1", range(0, 3))).json().sum).toBe(8);
     expect(await viewOf(b.id)).toMatchObject({ defenseFactor: 2, defenseNeed: 10, defenseNeedReal: 5, defenseSum: 8, defenseLearned: 4 });
     const short = await post(`/api/games/${gameId}/battles/${b.id}/submit`, ck.cap1);
     expect(short.statusCode).toBe(409);
-    expect(short.json().message).toBe("Зачтено 8 из 10 стихов: осталось выучить 1");
+    expect(short.json().message).toBe("Выучено 4 из 5 стихов: не хватает 1");
     const five = await mark(b.id, "m1", [4]);
     expect(five.json()).toMatchObject({ sum: 10, learned: 5 });
     outbox.length = 0;
