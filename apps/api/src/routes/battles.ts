@@ -14,7 +14,7 @@ import { notifyAdmins, notifyTeam, notifyUser } from "../services/notify.js";
 import { declareSiege, siegeOptions } from "../services/siege.js";
 import { activeMsBetween, awakeMsBetween, BOOKS, dayLight, stormState } from "@lotw/domain";
 import { journal, nick } from "../services/journal.js";
-import { violatePeace } from "../services/peace.js";
+import { peaceDoublesDefense, violatePeace } from "../services/peace.js";
 import { wallOf, wallVersesOf } from "../services/wall.js";
 import { answerCap, returnedByTimeout } from "../services/learned.js";
 import { battleVisibleTo } from "../services/visibility.js";
@@ -342,9 +342,14 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
     const created = await prisma.battle.create({ data: { gameId: id, nodeKey, bookCode: node.bookCode!, attackerId: m.team.id, defenderId: o.owner.id, bid: body.bid, sumMode, status: "QUEUED", afterBurn: last?.status === "EXPIRED", defenseCap: o.maxBid } });
     // Вызов при действующем мире нарушает его (решение владельца 22.10). Две команды в игре — защита города вдвое;
     // три и больше — хранители могут просить третью команду о защитном союзе.
-    if (await violatePeace(id, m.team.id, o.owner.id, node.bookCode ?? "")) {
+    // Мир без срока (из партий до 22.10) защиту не удваивает (решение владельца 29.11: «для тех команд, которые заключили
+    // навсегда, отмени X2»): вызов отмечается нарушением мира, как при трёх командах, — хранители видят его и «мир нарушен».
+    const broken = await violatePeace(id, m.team.id, o.owner.id, node.bookCode ?? "");
+    if (broken) {
       const alive = await prisma.team.count({ where: { gameId: id, NOT: { status: "defeated" } } });
-      if (alive <= 2) {
+      if (alive <= 2 && !peaceDoublesDefense(broken.days)) {
+        await prisma.battle.update({ where: { id: created.id }, data: { violation: true } });
+      } else if (alive <= 2) {
         await prisma.battle.update({ where: { id: created.id }, data: { defenseFactor: 2 } });
         notifyTeam(id, o.owner.id, "защита города {book} удвоена", "Мир нарушен, а в игре только две команды: для ответа вашему городу {book} нужно вдвое больше стихов, чем ставка претендентов — {need}.", { book: node.bookCode ?? "", need: body.bid * 2 });
         notifyTeam(id, m.team.id, "защита города {book} удвоена", "Вы нарушили мир: хранителям города {book} хватит вдвое больше стихов, чем ваша ставка — {need}.", { book: node.bookCode ?? "", need: body.bid * 2 });

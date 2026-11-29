@@ -49,10 +49,15 @@ export async function peaceView(gameId: string, teamId: string) {
   });
 }
 
+/** Срок мира — целое число дней от одного (решение владельца 22.10; «до конца игры» исключён в тот же день, без срока — 29.11). */
+const hasTerm = (days: number | null | undefined): days is number => typeof days === "number" && Number.isInteger(days) && days >= 1;
+
 type Result = { ok: true } | { ok: false; message: string; vars?: Record<string, string | number> };
 
 export async function proposePeace(gameId: string, fromId: string, toId: string, days: number): Promise<Result> {
   if (fromId === toId) return { ok: false, message: "Нельзя предложить мир своей команде" };
+  // Мир — только на срок (решение владельца 29.11: «проверить, чтобы такой функции заключить навсегда не было, только на время»).
+  if (!hasTerm(days)) return { ok: false, message: "Мир заключается только на срок в днях" };
   await expirePeaces(gameId);
   const to = await prisma.team.findFirst({ where: { id: toId, gameId } });
   if (!to) return { ok: false, message: "Команда не найдена" };
@@ -74,6 +79,9 @@ export async function decidePeace(gameId: string, peaceId: string, teamId: strin
   const p = await prisma.peace.findFirst({ where: { id: peaceId, gameId }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
   if (!p || p.toId !== teamId) return { ok: false, message: "Предложение не найдено" };
   if (p.status !== "PROPOSED") return { ok: false, message: "Предложение уже рассмотрено" };
+  // Предложение без срока или «до конца игры» из старой партии принять нельзя (решение владельца 29.11: «такой функции
+  // заключить навсегда не было, только на время»); отклонить — можно.
+  if (accept && !hasTerm(p.days)) return { ok: false, message: "Это предложение мира без срока: мир заключается только на срок в днях — предложите его заново" };
   const now = new Date();
   const until = p.days && p.days > 0 ? new Date(now.getTime() + p.days * DAY) : null;
   await prisma.peace.update({ where: { id: p.id }, data: { status: accept ? "ACTIVE" : "DECLINED", decidedAt: now, until: accept ? until : null } });
@@ -152,16 +160,55 @@ export async function closeTrialsForAllPeaces(log: { info: (o: object, msg: stri
 }
 
 /**
- * Нарушение мира вызовом (решение владельца 22.10): вызов при действующем мире разрешён, но мир кончается сразу,
- * нарушитель записывается, всем командам — новость, пострадавшим — уведомление. Возвращает true, если мир был.
+ * Защита города ×2 при нарушении мира в игре из двух команд — только у мира на срок (решение владельца 29.11: «для тех
+ * команд, которые заключили навсегда, отмени X2. Потому что это несправедливо»). Мир без срока (days = null, из партий
+ * до 22.10) нарушается так же, как раньше, но защиту не удваивает.
  */
-export async function violatePeace(gameId: string, attackerId: string, defenderId: string, bookCode: string): Promise<boolean> {
+export const peaceDoublesDefense = (days: number | null): boolean => days !== null;
+
+/** Вызов и запись нарушенного им мира: violatePeace кончает мир сразу после создания вызова (Battle.declaredAt). */
+const VIOLATION_LINK_BEFORE_MS = 10_000, VIOLATION_LINK_AFTER_MS = 120_000;
+
+/**
+ * Разово при запуске (решение владельца 29.11: «Нужно отменить X2 во всех текущих активных сессиях. У них не должно
+ * сработать X2 защита… Именно для тех, между которыми был заключен мир навсегда»): у идущих вызовов (в очереди, ход
+ * нападения, ход ответа) идущих партий, где защита удвоена нарушением мира без срока, множитель становится 1 —
+ * хранителям снова нужно столько, сколько ставка (в пределах предела ответа), потребность только уменьшается.
+ * Какой мир нарушен вызовом, видно по записи мира: violated, кончила команда претендентов, кончился в те же секунды,
+ * когда объявлен вызов. Вызов получает violation: раньше «мир нарушен» и знание хранителей о вызове давал множитель.
+ * Повторный запуск ничего не меняет: у исправленных вызовов множитель уже 1. Мир на срок и разрешённые вызовы не трогаются.
+ */
+export async function undoTermlessDoubling(log: { info: (o: object, msg: string) => void }): Promise<number> {
+  const games = (await prisma.game.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((g) => g.id);
+  if (!games.length) return 0;
+  const battles = await prisma.battle.findMany({ where: { gameId: { in: games }, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] }, defenseFactor: { gt: 1 } }, select: { id: true, gameId: true, attackerId: true, declaredAt: true } });
+  let fixed = 0;
+  for (const b of battles) {
+    const at = b.declaredAt.getTime();
+    const p = await prisma.peace.findFirst({
+      where: { gameId: b.gameId, violated: true, endedById: b.attackerId, OR: [{ fromId: b.attackerId }, { toId: b.attackerId }], endedAt: { gte: new Date(at - VIOLATION_LINK_BEFORE_MS), lte: new Date(at + VIOLATION_LINK_AFTER_MS) } },
+      orderBy: { endedAt: "asc" }, select: { days: true },
+    });
+    if (!p || peaceDoublesDefense(p.days)) continue;
+    await prisma.battle.update({ where: { id: b.id }, data: { defenseFactor: 1, violation: true } });
+    fixed++;
+  }
+  if (fixed) log.info({ fixed }, "защита ×2 от мира без срока снята с идущих вызовов");
+  return fixed;
+}
+
+/**
+ * Нарушение мира вызовом (решение владельца 22.10): вызов при действующем мире разрешён, но мир кончается сразу,
+ * нарушитель записывается, всем командам — новость, пострадавшим — уведомление. Возвращает срок нарушенного мира
+ * (days; null — мир без срока из старых партий) или null, если мира не было.
+ */
+export async function violatePeace(gameId: string, attackerId: string, defenderId: string, bookCode: string): Promise<{ days: number | null } | null> {
   const p = await prisma.peace.findFirst({ where: { gameId, status: "ACTIVE", OR: [{ fromId: attackerId, toId: defenderId }, { fromId: defenderId, toId: attackerId }], AND: [{ OR: [{ until: null }, { until: { gt: new Date() } }] }] }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
-  if (!p) return false;
+  if (!p) return null;
   await prisma.peace.update({ where: { id: p.id }, data: { status: "ENDED", endedAt: new Date(), endedById: attackerId, violated: true } });
   const me = p.fromId === attackerId ? p.from.name : p.to.name, other = p.fromId === attackerId ? p.to.name : p.from.name;
   journal(gameId, "peace_violated", { everyone: true, teamId: attackerId, vars: { team: me, other, book: bookCode } });
   notifyTeam(gameId, defenderId, "мир нарушен", "Команда «{team}» нарушила мир вызовом вашему городу {book}. Мир кончился.", { team: me, book: bookCode });
   publish(gameId, { type: "peace" });
-  return true;
+  return { days: p.days };
 }
