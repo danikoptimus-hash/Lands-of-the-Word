@@ -44,7 +44,7 @@ export function trialTurn(b: BattleDto, teamId: string | null, now = Date.now())
     case "DEFENSE":
       if (!b.defenseDoneAt) return { who: "defender", mine: defender, text: defender ? t("Ваш ход: учите ответ, капитан отправляет его на проверку") : t("Ход хранителей «{team}»: учат ответ", { team: b.defender.name }), detail: `${defender || !teamId ? (b.defenseFactor ?? 1) > 1 ? t("зачтено {a} из {b}", { a: b.defenseSum, b: need }) + " · " : t("выучено {a} из {b}", { a: b.defenseSum, b: need }) + " · " : ""}${t("до {d}", { d: fmtDate(b.defenseDeadline) })} · ${t("осталось {t}", { t: left(b.defenseDeadline, now) })}` };
       return { who: "admin", mine: false, text: t("Ход администратора: проверяет записи ответа"), detail: defender || !teamId ? t("принято {a} из {b}", { a: b.defenseApproved, b: need }) : "" };
-    case "REPELLED": return { who: "over", mine: false, text: t("Город устоял"), detail: `${b.defenseBid != null ? t("ответ: {n}", { n: verses(b.defenseBid) }) + " · " : ""}${day(b.resolvedAt)}` };
+    case "REPELLED": return { who: "over", mine: false, text: t("Город устоял"), detail: `${b.defenseBid != null ? (b.defenseFactor ?? 1) > 1 ? t("зачтено {n}", { n: verses(b.defenseBid) }) : t("ответ: {n}", { n: verses(b.defenseBid) }) + " · " : ""}${day(b.resolvedAt)}` };
     case "WON": return { who: "over", mine: false, text: t("Город взят"), detail: `${t("ответ не сдан в срок")} · ${day(b.resolvedAt)}` };
     case "EXPIRED": return { who: "over", mine: false, text: t("Вызов сгорел"), detail: `${b.attackApprovedAt ? t("испытание не начато в срок") : t("не отправлен на проверку за срок")} · ${day(b.resolvedAt)}` };
     default: return { who: "over", mine: false, text: t("Испытание отменено"), detail: day(b.resolvedAt) };
