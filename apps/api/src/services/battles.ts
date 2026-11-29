@@ -11,6 +11,7 @@ import { expirePassages } from "../routes/diplomacy.js";
 import { onCityOwned, returnStaleTasks } from "./teamMap.js";
 import { layWallBeforeDeadline, wallOf } from "./wall.js";
 import { answerCap } from "./learned.js";
+import { setSettings } from "./gameSettings.js";
 import { peaceDoublesDefense } from "./peace.js";
 import { days, rulesOf, type Rules } from "./rules.js";
 import { dueSieges, resolveSiege } from "./siege.js";
@@ -62,6 +63,31 @@ export function hasRun(verses: Iterable<number>, n: number): boolean {
 /** Минимальная ставка команды на город: max(минимум + штраф за сгоревшие вызовы этой команды, уровень защиты + 5). */
 export function minBidFor(defenseLevel: number, penalty: number, rules: Rules): number {
   return Math.max(rules.minBid + penalty, defenseLevel > 0 ? defenseLevel + LEVEL_STEP : 0);
+}
+
+/**
+ * Разово при запуске (решение владельца 29.11, разбор): до 29.11 ×2 удваивал потребность хранителей, и при вызове им
+ * писали «нужно вдвое больше стихов, чем ставка». Теперь каждый их стих считается за два — хранителям и претендентам
+ * идущих вызовов с ×2 одно известие с верным числом. Один раз на партию — отметка settings.doubleNoticeAt, она ставится
+ * всем идущим партиям, и тем, где таких вызовов нет. Вызовы, объявленные после первого запуска задачи (самая ранняя
+ * отметка), уже получили верный текст при вызове — им известие не шлётся. Запускать после undoTermlessDoubling: вызовы,
+ * где ×2 снят, сюда не попадают.
+ */
+export async function noticeDoubleRecount(log: { info: (o: object, msg: string) => void }): Promise<number> {
+  const now = new Date();
+  const games = await prisma.game.findMany({ where: { status: "ACTIVE" }, select: { id: true, settings: true } });
+  const fresh = games.filter((g) => !(g.settings && typeof g.settings === "object" && "doubleNoticeAt" in (g.settings as object)));
+  if (!fresh.length) return 0;
+  const [first] = await prisma.$queryRaw<Array<{ at: string | null }>>`SELECT MIN("settings"->>'doubleNoticeAt') AS at FROM "Game" WHERE "settings" ? 'doubleNoticeAt'`;
+  const cutoff = first?.at ? new Date(first.at) : now;
+  const battles = await prisma.battle.findMany({ where: { gameId: { in: fresh.map((g) => g.id) }, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] }, defenseFactor: { gt: 1 }, declaredAt: { lt: cutoff } }, select: { gameId: true, attackerId: true, defenderId: true, bookCode: true, bid: true, defenseFactor: true, defenseCap: true } });
+  for (const g of fresh) await setSettings(g.id, { doubleNoticeAt: now.toISOString() });
+  for (const b of battles) {
+    notifyTeam(b.gameId, b.defenderId, "защита города {book}: каждый ваш стих считается за два", "Счёт исправлен: для ответа за город {book} хватит {need} стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки.", { book: b.bookCode, need: defenseNeedReal(b) });
+    notifyTeam(b.gameId, b.attackerId, "защита города {book}: стихи хранителей считаются за два", "Счёт исправлен: стихи хранителей города {book} считаются за два.", { book: b.bookCode });
+  }
+  if (battles.length) log.info({ battles: battles.length }, "известие о счёте ×2 разослано");
+  return battles.length;
 }
 
 /** Сумма выученных стихов по участникам стороны (внутри участника стих считается один раз; у воина — с весом 2, решение владельца 22.09). */
@@ -298,7 +324,7 @@ export async function launchAttack(b: BattleWithEntries): Promise<{ ok: true; ba
   publish(b.gameId, { type: "battles", teamId: b.attackerId });
   const hours = Math.round(T / 360_000) / 10;
   const carried = defenseScore(upd, true);
-  notifyTeam(b.gameId, b.defenderId, "пошло время ответа города {book}", (locale) => msg(locale, "Вызов одобрен: {verses} стихов. У вас {hours} ч (до {deadline}), чтобы выучить не меньше.{carried} Капитан выбирает отрывок из книги, участники отмечают выученные стихи и прикрепляют видео.", { verses: b.bid, hours, deadline: fmtDate(upd.defenseDeadline!, locale), carried: (carried ? msg(locale, " Уже зачтено: {n}.", { n: carried }) : "") + (wall.verses > 0 ? msg(locale, " Стена ({n} стихов) ляжет в ответ за минуту до конца времени.", { n: wall.verses }) : "") }), { book: b.bookCode });
+  notifyTeam(b.gameId, b.defenderId, "пошло время ответа города {book}", (locale) => msg(locale, "Вызов одобрен: {verses} стихов. У вас {hours} ч (до {deadline}), чтобы выучить не меньше.{carried} Капитан выбирает отрывок из книги, участники отмечают выученные стихи и прикрепляют видео.", { verses: b.bid, hours, deadline: fmtDate(upd.defenseDeadline!, locale), carried: (defenseMul(b) > 1 ? msg(locale, " Каждый ваш стих считается за два — хватит {need}.", { need: defenseNeedReal(b) }) : "") + (carried ? msg(locale, " Уже зачтено: {n}.", { n: carried }) : "") + (wall.verses > 0 ? msg(locale, " Стена ({n} стихов) ляжет в ответ за минуту до конца времени.", { n: wall.verses }) : "") }), { book: b.bookCode });
   // Если зачтённых стихов уже хватает — ответ дан без единого нового стиха.
   if (carried >= defenseNeed(b)) {
     upd = await prisma.battle.update({ where: { id: b.id }, data: { defenseDoneAt: now, defenseBid: carried }, include: { entries: true } });

@@ -67,6 +67,7 @@ export function BookMap({ gameId, bookCode, battleId, version = 0, look = "brick
           <p className={"bm-legend look-" + look}><span><i className="sw learned" />{t("закрыто у всех")}</span><span><i className="sw others" />{t("закрыто у части")}</span>{battleId && <span><i className="sw marked" />{t("в этом испытании")}</span>}<span><i className="sw free" />{t("свободно")}</span>{d.passage && <span><i className="sw sel" />{t("отрывок")}</span>}</p>
           <p>{t("Стих сдаётся один раз: что человек сдал в испытаниях или стеной, второй раз ему не засчитывается. Нажмите на стих или проведите пальцем по ряду — увидите, кто эти стихи уже сдал, а кто ещё нет.")}</p>
           {d.need != null && <p>{t("Итог сверху: отмечено в этом испытании; стихи воина считаются вдвое.")}</p>}
+          {d.need != null && (d.factor ?? 1) > 1 && <p>{t("Мир нарушен, а в игре две команды: каждый стих хранителей в ответе считается за два, число сверху уже с этим.")}</p>}
         </Help>
       </div>
       <div className="bm-grid" aria-label={d.book.name} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
