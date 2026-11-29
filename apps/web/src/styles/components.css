@@ -289,6 +289,10 @@ h1 .ico .i, h2 .ico .i, h3 .ico .i { width: 16px; height: 16px; }
 .link-list .link-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-add-row { display: flex; align-items: center; gap: var(--sp-2); }
 /* Красный значок рядом с кнопкой: почему ссылка не вставилась; текст всплывает по нажатию, как у знака вопроса. */
+/* Плашка-подсказка («защита ×2»): вид прежний, зона нажатия — 44 px по высоте (22 + по 11 сверху и снизу); поля 4 px раздвигают соседей. */
+.help-pop-wrap.chip-hint { margin-block: 4px; }
+.help-pop-wrap.chip-hint > .pop-btn { position: relative; }
+.help-pop-wrap.chip-hint > .pop-btn::before { content: ""; position: absolute; inset: -11px 0; }
 .help-pop-wrap.link-warn > .pop-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--wax-ink); cursor: pointer; position: relative; }
 .help-pop-wrap.link-warn > .pop-btn::before { content: ""; position: absolute; inset: -8px; }
 .help-pop-wrap.link-warn > .pop-btn .i { width: 20px; height: 20px; }

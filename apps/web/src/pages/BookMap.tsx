@@ -45,6 +45,9 @@ export function BookMap({ gameId, bookCode, battleId, version = 0, look = "brick
   // Итог: что уже есть у стороны в этом испытании (воин вдвое).
   const total = d.have ?? 0;
   const diff = d.need != null ? total - d.need : 0;
+  /** Защита ×2 (29.11): have и need — зачтённые; «не хватает» и «запас» — настоящие стихи, каждый считается за factor. */
+  const factor = Math.max(1, d.factor ?? 1);
+  const missing = Math.ceil(-diff / factor), spare = Math.floor(diff / factor);
   // Движение пальцем по ряду выделяет отрезок (решение владельца 02.11); вертикальный жест остаётся прокруткой (touch-action: pan-y).
   const cellAt = (x: number, y: number) => { const el = document.elementFromPoint(x, y) as HTMLElement | null; const v = el?.closest?.(".bm-cell")?.getAttribute("data-idx"); return v == null ? null : Number(v); };
   const onDown = (i: number) => (e: React.PointerEvent) => { dragRef.current = { start: i, end: i, moved: false }; setDrag([i, i]); (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); };
@@ -60,7 +63,7 @@ export function BookMap({ gameId, bookCode, battleId, version = 0, look = "brick
     <div className={"book-map look-" + look}>
       <div className="row between nowrap">
         {d.need != null
-          ? <p className="bm-total"><b>{total}</b> {t("из")} {d.need}{diff < 0 ? <span className="bad"> · {t("не хватает {n}", { n: -diff })}</span> : diff > 0 ? <span className="ok"> · {t("запас {n}", { n: diff })}</span> : <span className="ok"> · {t("ровно")}</span>}</p>
+          ? <p className="bm-total">{factor > 1 && <>{t("зачтено")} </>}<b>{total}</b> {t("из")} {d.need}{diff < 0 ? <span className="bad"> · {t("не хватает {n}", { n: missing })}</span> : diff > 0 && spare > 0 ? <span className="ok"> · {t("запас {n}", { n: spare })}</span> : <span className="ok"> · {t("ровно")}</span>}</p>
           : <span className="muted small">{d.book.name}</span>}
         <Help>
           {/* Класс вида — на самой легенде: окошко «?» рисуется порталом вне .book-map, и текстуры кирпичей до неё не доходили (замечание владельца 04.11). */}

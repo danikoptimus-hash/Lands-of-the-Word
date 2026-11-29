@@ -239,7 +239,7 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
       {(b.violation || (b.defenseFactor ?? 1) > 1) && (
         <div className="row mt-2">
           <Chip tone="bad" icon="alert">{t("мир нарушен")}</Chip>
-          {(b.defenseFactor ?? 1) > 1 && <HelpPopup name={t("защита ×{k}", { k: b.defenseFactor ?? 2 })} trigger={<Chip tone="warn" icon="shield">{t("защита ×{k}", { k: b.defenseFactor ?? 2 })}</Chip>}><p>{t("Мир нарушен, а в игре две команды: каждый стих хранителей в ответе считается за два.")}</p></HelpPopup>}
+          {(b.defenseFactor ?? 1) > 1 && <HelpPopup className="chip-hint" name={t("защита ×{k}", { k: b.defenseFactor ?? 2 })} trigger={<Chip tone="warn" icon="shield">{t("защита ×{k}", { k: b.defenseFactor ?? 2 })}</Chip>}><p>{t("Мир нарушен, а в игре две команды: каждый стих хранителей в ответе считается за два.")}</p></HelpPopup>}
           {allies.map((a) => <Chip key={a.id} tone={a.status === "ACTIVE" ? "ok" : "neutral"} icon={a.status === "ACTIVE" ? "shield" : "clock"} color={a.team.color}>{a.status === "ACTIVE" ? t("союзник: {team}", { team: a.team.name }) : t("ждём ответа: {team}", { team: a.team.name })}</Chip>)}
         </div>
       )}
