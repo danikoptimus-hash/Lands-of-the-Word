@@ -253,11 +253,11 @@ export async function submitDefense(b: BattleWithEntries): Promise<{ ok: true; b
   if (b.defenseDeadline && b.defenseDeadline.getTime() < Date.now()) return { ok: false, message: "Время ответа вышло" };
   const need = defenseNeed(b);
   const sum = defenseScore(b, false);
-  // При множителе число зачтённое, а «не хватает» — в настоящих стихах: сколько ещё выучить (разбор 29.11).
+  // При множителе отказ говорит настоящими стихами, как экран (проверка снимков 29.11): сколько выучено и сколько
+  // нужно выучить; без множителя числа те же, что были.
   const mul = defenseMul(b);
-  if (sum < need) return mul > 1
-    ? { ok: false, message: "Зачтено {sum} из {need} стихов: осталось выучить {missing}", vars: { sum, need, missing: Math.ceil((need - sum) / mul) } }
-    : { ok: false, message: "Выучено {sum} из {need} стихов: не хватает {missing}", vars: { sum, need, missing: need - sum } };
+  const learned = sum / mul, needReal = Math.ceil(need / mul);
+  if (sum < need) return { ok: false, message: "Выучено {sum} из {need} стихов: не хватает {missing}", vars: { sum: learned, need: needReal, missing: needReal - learned } };
   const upd = await prisma.battle.update({ where: { id: b.id }, data: { defenseDoneAt: new Date(), defenseBid: sum }, include: { entries: true } });
   // В летописи «{verses} стихов» — настоящие стихи (с весом воина), без множителя мира: удвоенное число не называется выученным.
   journal(b.gameId, "answer_submitted", { teamId: b.defenderId, vars: { book: b.bookCode, verses: sumVerses(b.entries, "DEFENSE", false) } });
