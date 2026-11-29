@@ -2,6 +2,7 @@ import { buildApp } from "./app.js";
 import { syncAllGames } from "./services/defaultDeeds.js";
 import { reshuffleStartedGamesOnce, repairBooklessDeedsAll } from "./services/teamMap.js";
 import { closeTrialsForAllPeaces, undoTermlessDoubling } from "./services/peace.js";
+import { noticeDoubleRecount } from "./services/battles.js";
 import { backfillUserDays } from "./services/activity.js";
 import { closeAllStreams } from "./services/events.js";
 
@@ -30,6 +31,8 @@ await runTasks([
   ["испытания при мире", closeTrialsForAllPeaces],
   // Разово (решение владельца 29.11): с идущих вызовов снимается защита ×2, полученная нарушением мира без срока или до конца игры.
   ["×2 от мира без срока или до конца игры", undoTermlessDoubling],
+  // Разово (решение владельца 29.11): известие сторонам идущих вызовов с ×2 — каждый стих хранителей считается за два.
+  ["известие о счёте ×2", noticeDoubleRecount],
 ]);
 try {
   await app.listen({ port: app.config.PORT, host: app.config.HOST });
