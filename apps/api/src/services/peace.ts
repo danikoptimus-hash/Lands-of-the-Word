@@ -6,9 +6,11 @@ import { journal } from "./journal.js";
 /**
  * Мир между командами (решение владельца 18.09, B-12): команда предлагает мир, другая принимает; пока мир действует,
  * команды не бросают вызов городам друг друга и не объявляют осад.
- * С 22.10 (решение владельца) мир заключается на срок: 7, 14, 30 дней или до конца игры. Пока срок не вышел,
- * расторгнуть его нельзя — вызовы и осады между этими командами технически невозможны; по истечении срока мир
- * кончается сам, с новостью для всех команд. Миры без срока из старых партий (days = null) остаются расторжимыми.
+ * С 22.10 (решение владельца) мир заключается на срок — целое число дней, 1–365 («до конца игры» исключён в тот же
+ * день; 29.11: «чтобы такой функции заключить навсегда не было, только на время»). Пока срок не вышел, расторгнуть мир
+ * нельзя; вызов при мире его нарушает (решение 22.10, violatePeace ниже). По истечении срока мир кончается сам, с
+ * новостью для всех команд. Миры без срока (days = null) и до конца игры (days = 0) — только старые записи: первые
+ * расторгаются, вторые нет; защиту ×2 при нарушении не дают ни те ни другие (29.11).
  */
 
 const DAY = 86_400_000;
@@ -174,24 +176,32 @@ const VIOLATION_LINK_BEFORE_MS = 10_000, VIOLATION_LINK_AFTER_MS = 120_000;
  * сработать X2 защита… Именно для тех, между которыми был заключен мир навсегда»): у идущих вызовов (в очереди, ход
  * нападения, ход ответа) идущих партий, где защита удвоена нарушением мира без срока или до конца игры, множитель — 1:
  * хранителям снова нужно столько, сколько ставка (в пределах предела ответа), потребность только уменьшается.
- * Какой мир нарушен вызовом, видно по записи мира: violated, кончила команда претендентов, кончился в те же секунды,
- * когда объявлен вызов. Вызов получает violation: раньше «мир нарушен» и знание хранителей о вызове давал множитель.
- * Повторный запуск ничего не меняет: у исправленных вызовов множитель уже 1. Мир на срок и разрешённые вызовы не трогаются.
+ * Какой мир нарушен вызовом, видно по записи мира той же пары команд: violated, кончила команда претендентов, кончился
+ * в те же секунды, когда объявлен вызов (несколько — самая ранняя, ни одной — вызов не трогается). Вызов получает
+ * violation: раньше «мир нарушен» и знание хранителей о вызове давал множитель.
+ * Обеим командам — известие с новым числом (разбор 29.11: в летописи осталось «нужно» со старым числом, а хранителям,
+ * у которых зачтённого уже хватает, надо самим отправить ответ). Записи в летопись нет: незнакомый вид записи старое
+ * приложение показало бы служебным словом. Повторный запуск ничего не меняет и не шлёт: множитель уже 1.
+ * Мир на срок и разрешённые вызовы не трогаются.
  */
 export async function undoTermlessDoubling(log: { info: (o: object, msg: string) => void }): Promise<number> {
   const games = (await prisma.game.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((g) => g.id);
   if (!games.length) return 0;
-  const battles = await prisma.battle.findMany({ where: { gameId: { in: games }, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] }, defenseFactor: { gt: 1 } }, select: { id: true, gameId: true, attackerId: true, declaredAt: true } });
+  const battles = await prisma.battle.findMany({ where: { gameId: { in: games }, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] }, defenseFactor: { gt: 1 } }, select: { id: true, gameId: true, attackerId: true, defenderId: true, declaredAt: true, bookCode: true, bid: true, defenseCap: true } });
   let fixed = 0;
   for (const b of battles) {
     const at = b.declaredAt.getTime();
     const p = await prisma.peace.findFirst({
-      where: { gameId: b.gameId, violated: true, endedById: b.attackerId, OR: [{ fromId: b.attackerId }, { toId: b.attackerId }], endedAt: { gte: new Date(at - VIOLATION_LINK_BEFORE_MS), lte: new Date(at + VIOLATION_LINK_AFTER_MS) } },
+      where: { gameId: b.gameId, violated: true, endedById: b.attackerId, OR: [{ fromId: b.attackerId, toId: b.defenderId }, { fromId: b.defenderId, toId: b.attackerId }], endedAt: { gte: new Date(at - VIOLATION_LINK_BEFORE_MS), lte: new Date(at + VIOLATION_LINK_AFTER_MS) } },
       orderBy: { endedAt: "asc" }, select: { days: true },
     });
     if (!p || peaceDoublesDefense(p.days)) continue;
-    await prisma.battle.update({ where: { id: b.id }, data: { defenseFactor: 1, violation: true } });
+    const upd = await prisma.battle.updateMany({ where: { id: b.id, defenseFactor: { gt: 1 } }, data: { defenseFactor: 1, violation: true } });
+    if (!upd.count) continue;
     fixed++;
+    const vars = { book: b.bookCode, need: Math.min(b.bid, b.defenseCap && b.defenseCap > 0 ? b.defenseCap : Infinity) };
+    notifyTeam(b.gameId, b.defenderId, "защита города {book} больше не удвоена", "Для ответа вашему городу {book} теперь нужно {need} стихов, а не вдвое больше: мир был без срока или до конца игры.", vars);
+    notifyTeam(b.gameId, b.attackerId, "защита города {book} больше не удвоена", "Хранителям города {book} теперь нужно {need} стихов, а не вдвое больше: мир был без срока или до конца игры.", vars);
   }
   if (fixed) log.info({ fixed }, "защита ×2 от мира без срока или до конца игры снята с идущих вызовов");
   return fixed;

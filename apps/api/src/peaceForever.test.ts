@@ -5,6 +5,7 @@ import { prisma } from "./db.js";
 import { cleanupFixtures, readyForStart, registerVerified, setGamePhase } from "./testAuth.js";
 import { proposePeace, undoTermlessDoubling } from "./services/peace.js";
 import { defenseNeed } from "./services/battles.js";
+import { outbox } from "./services/mail.js";
 
 /**
  * Мир без срока и защита ×2 (решение владельца 29.11: «для тех команд, которые заключили навсегда, отмени X2. Потому
@@ -31,7 +32,7 @@ const silent = { info: () => undefined };
 
 beforeAll(async () => {
   await app.ready();
-  for (const k of Object.keys(nicks) as Array<keyof typeof nicks>) { const r = await registerVerified(app, { nickname: nicks[k], password: "secret123" }); ck[k] = r.headers["set-cookie"] as string; }
+  for (const k of Object.keys(nicks) as Array<keyof typeof nicks>) { const r = await registerVerified(app, { nickname: nicks[k], password: "secret123", email: `${nicks[k]}@example.com` }); ck[k] = r.headers["set-cookie"] as string; }
   gameId = (await post("/api/games", ck.admin, { name: "Мир без срока", teamCount: 3 })).json().game.id;
   await post(`/api/games/${gameId}/generate`, ck.admin);
   const mk = async (name: string, cookie: string) => { const tid = (await post(`/api/games/${gameId}/teams`, ck.admin, { name })).json().team.id; const inv = await post(`/api/games/${gameId}/teams/${tid}/invites`, ck.admin, { role: "CAPTAIN" }); await post(`/api/invites/${inv.json().invite.token}/accept`, cookie); return tid; };
@@ -144,19 +145,36 @@ describe("задача запуска: ×2 от мира без срока сн�
     const resolved = await mk(base + 3 * hour, "REPELLED", null);
     // Вызов с ×2, у которого нет записи нарушенного мира рядом по времени, не трогается: связь не доказана.
     const unlinked = (await prisma.battle.create({ data: { gameId, nodeKey: rutKey, bookCode: "rut", attackerId: t2, defenderId: t1, bid: 30, status: "QUEUED", defenseFactor: 2, defenseCap: 50, declaredAt: new Date(base + 4 * hour) } })).id;
+    // Мир без срока, нарушенный теми же претендентами в те же секунды, но с другой командой, вызов не исправляет.
+    const otherPairAt = base + 6 * hour;
+    const otherPair = (await prisma.battle.create({ data: { gameId, nodeKey: rutKey, bookCode: "rut", attackerId: t2, defenderId: t1, bid: 30, status: "ATTACK", defenseFactor: 2, defenseCap: 50, declaredAt: new Date(otherPairAt) } })).id;
+    await prisma.peace.create({ data: { gameId, fromId: t2, toId: t3, status: "ENDED", days: null, decidedAt: new Date(otherPairAt - hour), endedAt: new Date(otherPairAt + 40), endedById: t2, violated: true } });
+    outbox.length = 0;
     expect(await undoTermlessDoubling(silent)).toBeGreaterThanOrEqual(3);
+    // Известие обеим командам о каждом исправленном вызове (3 вызова — по 3 письма), с новым числом.
+    const restored = (to: string) => outbox.filter((m) => m.to === `${to}@example.com` && m.subject.includes("больше не удвоена"));
+    for (let i = 0; i < 100 && (restored(nicks.cap1).length < 3 || restored(nicks.cap2).length < 3); i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(restored(nicks.cap1).length).toBe(3);
+    expect(restored(nicks.cap2).length).toBe(3);
+    expect(restored(nicks.cap1)[0]!.text).toContain("Для ответа вашему городу Руфь теперь нужно 30 стихов");
+    expect(restored(nicks.cap2)[0]!.text).toContain("Хранителям города Руфь теперь нужно 30 стихов");
+    expect(restored(nicks.cap3).length).toBe(0);
     const row = (id: string) => prisma.battle.findUniqueOrThrow({ where: { id } });
     for (const id of [termless, termlessQueued, untilEnd]) {
       const b = await row(id);
       expect(b).toMatchObject({ defenseFactor: 1, violation: true, bid: 30 });
       expect(defenseNeed(b)).toBe(30);
     }
-    for (const id of [term, resolved, unlinked]) {
+    for (const id of [term, resolved, unlinked, otherPair]) {
       const b = await row(id);
       expect(b).toMatchObject({ defenseFactor: 2, violation: false });
       expect(defenseNeed(b)).toBe(50); // 30 × 2 = 60, предел ответа 50
     }
+    outbox.length = 0;
     expect(await undoTermlessDoubling(silent)).toBe(0);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(outbox.filter((m) => m.subject.includes("больше не удвоена")).length).toBe(0);
     expect((await row(termless)).defenseFactor).toBe(1);
     expect((await row(untilEnd)).defenseFactor).toBe(1);
     expect((await row(term)).defenseFactor).toBe(2);
