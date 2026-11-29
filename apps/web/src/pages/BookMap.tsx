@@ -43,8 +43,11 @@ export function BookMap({ gameId, bookCode, battleId, version = 0, look = "brick
   const rangeRef = (a: number, b: number) => (a === b ? refOf(a) : `${refOf(a)}–${refOf(b)}`);
   const inPassage = (i: number) => Boolean(d.passage && i >= d.passage.start && i <= d.passage.end);
   // Итог: что уже есть у стороны в этом испытании (воин вдвое).
-  const total = d.have ?? 0;
-  const diff = d.need != null ? total - d.need : 0;
+  // Защита ×2 (29.11): сервер шлёт have и need зачтённые (настоящие × factor); игроку — настоящие стихи, как без множителя.
+  const factor = Math.max(1, d.factor ?? 1);
+  const total = Math.round((d.have ?? 0) / factor);
+  const needV = d.need != null ? Math.ceil(d.need / factor) : null;
+  const diff = needV != null ? total - needV : 0;
   // Движение пальцем по ряду выделяет отрезок (решение владельца 02.11); вертикальный жест остаётся прокруткой (touch-action: pan-y).
   const cellAt = (x: number, y: number) => { const el = document.elementFromPoint(x, y) as HTMLElement | null; const v = el?.closest?.(".bm-cell")?.getAttribute("data-idx"); return v == null ? null : Number(v); };
   const onDown = (i: number) => (e: React.PointerEvent) => { dragRef.current = { start: i, end: i, moved: false }; setDrag([i, i]); (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); };
@@ -60,7 +63,7 @@ export function BookMap({ gameId, bookCode, battleId, version = 0, look = "brick
     <div className={"book-map look-" + look}>
       <div className="row between nowrap">
         {d.need != null
-          ? <p className="bm-total"><b>{total}</b> {t("из")} {d.need}{diff < 0 ? <span className="bad"> · {t("не хватает {n}", { n: -diff })}</span> : diff > 0 ? <span className="ok"> · {t("запас {n}", { n: diff })}</span> : <span className="ok"> · {t("ровно")}</span>}</p>
+          ? <p className="bm-total"><b>{total}</b> {t("из")} {needV}{diff < 0 ? <span className="bad"> · {t("не хватает {n}", { n: -diff })}</span> : diff > 0 ? <span className="ok"> · {t("запас {n}", { n: diff })}</span> : <span className="ok"> · {t("ровно")}</span>}</p>
           : <span className="muted small">{d.book.name}</span>}
         <Help>
           {/* Класс вида — на самой легенде: окошко «?» рисуется порталом вне .book-map, и текстуры кирпичей до неё не доходили (замечание владельца 04.11). */}

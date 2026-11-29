@@ -7,9 +7,9 @@ import { fmtDate, fmtLeft, plural } from "../lib/format";
 import { Icon } from "../components/Icon";
 import { NightNote } from "../components/NightNote";
 import { Chip, type ChipTone } from "../components/Chip";
-import { Help } from "../components/Help";
+import { Help, HelpPopup } from "../components/Help";
 import { LinksField } from "../components/LinksField";
-import { TrialFlow } from "./TrialFlow";
+import { TrialFlow, defenseNums } from "./TrialFlow";
 import { BookMap } from "./BookMap";
 
 /** Статусы испытания: средний род, единая палитра (DESIGN.md §1, §3). */
@@ -72,9 +72,9 @@ export function WarSection({ gameId, nodeKey, teamId, isCaptain, canAlly = isCap
     // из двух команд; мир без срока защиту не удваивает (решение владельца 29.11). Ответ без этих полей — прежний текст.
     const until = war.peace?.until ? t(" до {date}", { date: fmtDate(war.peace.until, { time: false }) }) : "";
     const peaceWarn = !war.peace ? ""
-      : (war.peace.defenseFactor === undefined ? t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители смогут позвать на защиту другую команду или получат двойную защиту, если команд в игре две.", { until })
+      : (war.peace.defenseFactor === undefined ? t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители смогут позвать на защиту другую команду, а если команд в игре две — каждый стих хранителей в ответе будет считаться за два.", { until })
         : war.peace.allyCall ? t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители смогут позвать на защиту другую команду.", { until })
-        : war.peace.defenseFactor >= 2 ? t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители получат двойную защиту.", { until })
+        : war.peace.defenseFactor >= 2 ? t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а каждый стих хранителей в ответе будет считаться за два.", { until })
         : t("Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом.", { until })) + " ";
     const ok = await confirm(peaceWarn + t("Команда обязуется выучить ровно {n} в сумме по участникам: лишние стихи не считаются. Игра выдаст случайный отрывок; с этого момента идёт время вызова, не больше {d} дней.", { n: verses(bid), d: war.attackDays ?? 14 }), { title: war.peace ? t("Нарушить мир и испытать город со ставкой {n}?", { n: verses(bid) }) : t("Испытать город со ставкой {n}?", { n: verses(bid) }), okLabel: war.peace ? t("Нарушить мир") : t("Испытать город"), danger: true });
     if (!ok) return;
@@ -168,12 +168,16 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
   const live = b.status === "QUEUED" || b.status === "ATTACK" || b.status === "DEFENSE";
   const need = attacker ? b.bid : b.defenseNeed ?? b.bid;
   const sum = attacker ? b.attackSum : b.defenseSum;
-  const approved = attacker ? b.attackApproved : b.defenseApproved;
+  /** Защита ×2 (решение владельца 29.11): каждый стих хранителей в ответе считается за два. need, sum и approved выше — зачтённые, по ним решает сервер
+   *  (кнопка «Отправить»); игроку при множителе показываются только настоящие стихи — needV, sumV, approvedV (то же, что без множителя). */
+  const factor = Math.max(1, b.defenseFactor ?? 1);
+  const dn = defenseNums(b);
+  const needV = attacker ? b.bid : dn.need, sumV = attacker ? b.attackSum : dn.sum, approvedV = attacker ? b.attackApproved : dn.approved;
   const passage = attacker ? b.passage : b.defensePassage;
   /** Стена в расчёте ответа (решение владельца 06.11): пока выученного меньше ставки, строка «выучено + стена = … из …». */
   const wall = !attacker && b.status === "DEFENSE" && !b.defenseDoneAt && b.wall && b.wall.verses > 0 ? b.wall : null;
-  const wallUse = wall ? Math.min(wall.verses, Math.max(0, need - sum)) : 0;
-  const wallGap = Math.max(0, need - sum - (wall?.verses ?? 0));
+  const wallUse = wall ? Math.min(wall.verses, Math.max(0, needV - sumV)) : 0;
+  const wallGap = Math.max(0, needV - sumV - (wall?.verses ?? 0));
   const night = daytime?.phase === "night", storm = Boolean(daytime?.storm?.active);
   /** Отправить на проверку и начать атаку: ночью и в шторм нельзя (утреннего окна для вызова больше нет — решение владельца 01.11). */
   const canSend = !night && !storm;
@@ -183,7 +187,7 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
     catch (e) { setError(e instanceof ApiError ? e.message : t("Ошибка сети")); }
   }
   async function submit() {
-    const ok = await confirm(attacker ? t("Выучено {a} из {b}. После отправки добавлять стихи нельзя; время вызова остановится.", { a: sum, b: need }) : t("Выучено {a} из {b}. После отправки добавлять стихи нельзя.", { a: sum, b: need }), { title: attacker ? t("Отправить вызов на проверку?") : t("Отправить ответ на проверку?"), okLabel: t("Отправить") });
+    const ok = await confirm(attacker ? t("Выучено {a} из {b}. После отправки добавлять стихи нельзя; время вызова остановится.", { a: sumV, b: needV }) : t("Выучено {a} из {b}. После отправки добавлять стихи нельзя.", { a: sumV, b: needV }), { title: attacker ? t("Отправить вызов на проверку?") : t("Отправить ответ на проверку?"), okLabel: t("Отправить") });
     if (!ok) return;
     try { await api(`/api/games/${gameId}/battles/${b.id}/submit`, { method: "POST" }); notify(t("Отправлено на проверку администратору")); onChanged(); }
     catch (e) { setError(e instanceof ApiError ? e.message : t("Ошибка сети")); }
@@ -229,7 +233,7 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
       {(b.violation || (b.defenseFactor ?? 1) > 1) && (
         <div className="row mt-2">
           <Chip tone="bad" icon="alert">{t("мир нарушен")}</Chip>
-          {(b.defenseFactor ?? 1) > 1 && <Chip tone="warn" icon="shield">{t("защита ×{k}", { k: b.defenseFactor ?? 2 })}</Chip>}
+          {(b.defenseFactor ?? 1) > 1 && <HelpPopup className="chip-hint" name={t("защита ×{k}", { k: b.defenseFactor ?? 2 })} trigger={<Chip tone="warn" icon="shield">{t("защита ×{k}", { k: b.defenseFactor ?? 2 })}</Chip>}><p>{t("Мир нарушен, а в игре две команды: каждый стих хранителей в ответе считается за два — хватит половины ставки.")}</p></HelpPopup>}
           {allies.map((a) => <Chip key={a.id} tone={a.status === "ACTIVE" ? "ok" : "neutral"} icon={a.status === "ACTIVE" ? "shield" : "clock"} color={a.team.color}>{a.status === "ACTIVE" ? t("союзник: {team}", { team: a.team.name }) : t("ждём ответа: {team}", { team: a.team.name })}</Chip>)}
         </div>
       )}
@@ -237,9 +241,11 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
       <TrialFlow b={b} teamId={teamId} now={now} />
       <p className="muted small mt-2">
         {t("Ставка: {n}", { n: verses(b.bid) })}
-        {!attacker && need !== b.bid && ` · ${t("хранителям нужно {n}", { n: verses(need) })}`}
+        {!attacker && factor === 1 && need !== b.bid && ` · ${t("хранителям нужно {n}", { n: verses(need) })}`}
         {b.status === "DEFENSE" && ` · ${t("вызов: {n} за {time}", { n: verses(b.bid), time: attackTime })}`}
       </p>
+      {/* Защита ×2: почему хранителям хватит половины ставки — одним местом, без третьего числа в строке выше. */}
+      {factor > 1 && <p className="muted small">{attacker ? t("хранителям хватит {n}: каждый их стих считается за два", { n: verses(dn.need) }) : t("вам хватит {n}: каждый ваш стих считается за два", { n: verses(dn.need) })}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {/* Атака после одобрения не начинается сама (решение владельца 01.11): капитан нажимает «Атаковать», когда команде удобно, кроме ночи и шторма. */}
       {launching && (
@@ -286,13 +292,13 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
       {attacker && b.status === "DEFENSE" && <p className="muted small mt-2">{t("Хранители отвечают. Их счёт откроется в конце испытания.")}</p>}
       {(b.status === "ATTACK" || b.status === "DEFENSE") && (attacker || b.status === "DEFENSE") && (!ally || allyActive) && (
         <>
-          <div className="progress mt-2"><span style={{ width: `${Math.min(100, need ? (sum / need) * 100 : 0)}%` }} /></div>
-          <div className="muted small mt-1">{t("Выучено {a} из {b} · принято {c}", { a: sum, b: need, c: approved })}{!attacker && b.entries.some((e) => e.carried) ? ` · ${t("зачтено ранее: {n}", { n: b.entries.filter((e) => e.carried).reduce((s, e) => s + e.verses, 0) })}` : ""}</div>
-          {wall && sum < need && (
+          <div className="progress mt-2"><span style={{ width: `${Math.min(100, needV ? (sumV / needV) * 100 : 0)}%` }} /></div>
+          <div className="muted small mt-1">{t("Выучено {a} из {b} · принято {c}", { a: sumV, b: needV, c: approvedV })}{!attacker && b.entries.some((e) => e.carried) ? ` · ${t("зачтено ранее: {n}", { n: b.entries.filter((e) => e.carried).reduce((s, e) => s + e.verses, 0) })}` : ""}</div>
+          {wall && sumV < needV && (
             <p className={"def-calc " + (wallGap === 0 ? "ok" : "warn")}>
               <Icon name="wall" />
               <span>
-                {t("Выучено {a} + стена {w} = {s} из {n}", { a: sum, w: wallUse, s: sum + wallUse, n: need })}{wall.verses > wallUse ? ` (${t("в стене {n}", { n: wall.verses })})` : ""} · {wallGap === 0 ? t("хватает") : t("не хватает ещё {n}", { n: verses(wallGap) })}
+                {t("Выучено {a} + стена {w} = {s} из {n}", { a: sumV, w: wallUse, s: sumV + wallUse, n: needV })}{wall.verses > wallUse ? ` (${t("в стене {n}", { n: wall.verses })})` : ""} · {wallGap === 0 ? t("хватает") : t("не хватает ещё {n}", { n: verses(wallGap) })}
                 <Help>{t("Стена ляжет в ответ сама за минуту до конца времени ответа: из блоков возьмутся только недостающие стихи, остальное останется в стене. Если выученного вместе со стеной хватает, ответ засчитается без нажатия. Записи на проверке считаются выученными.")}</Help>
               </span>
             </p>
@@ -305,10 +311,10 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
             </details>
           )}
           {!attacker && !passage && b.status === "DEFENSE" && !b.defenseDoneAt && (
-            isCaptain && !ally ? <PassagePicker gameId={gameId} battleId={b.id} need={need} onChosen={onChanged} /> : <div className="note warn"><Icon name="clock" /><span>{t("Ждём: капитан выбирает отрывок ответа.")}</span></div>
+            isCaptain && !ally ? <PassagePicker gameId={gameId} battleId={b.id} need={needV} onChosen={onChanged} /> : <div className="note warn"><Icon name="clock" /><span>{t("Ждём: капитан выбирает отрывок ответа.")}</span></div>
           )}
           {passage && <VerseChecklist gameId={gameId} b={b} passage={passage} locked={!myTurn || night} onChanged={onChanged} members={members} meId={meId} canFor={canFor} />}
-          {isCaptain && myTurn && !ally && sum < need && !wall && <p className="hint">{t("Не хватает {n}", { n: verses(need - sum) })}</p>}
+          {isCaptain && myTurn && !ally && sum < need && !wall && <p className="hint">{t("Не хватает {n}", { n: verses(needV - sumV) })}</p>}
           {/* Времена суток (решение владельца 03.10) и шторм (24.10): ночью и в шторм стихи не отправляют. Утреннего окна для вызова нет (01.11). */}
           {myTurn && night && <NightNote tone="warn">{t("Ночь: испытание ждёт утра. С 7:00 по местному времени можно отмечать стихи и отправлять на проверку.")}</NightNote>}
           {myTurn && storm && !night && <div className="note warn"><Icon name="clock" /><span>{t("Шторм: отправить на проверку можно, когда буря пройдёт.")}</span></div>}
@@ -353,8 +359,10 @@ function VerseChecklist({ gameId, b, passage, locked, onChanged, members = [], m
   async function send() {
     setBusy(true); setError(null);
     try {
-      const r = await api<{ added: number; sum: number }>(`/api/games/${gameId}/battles/${b.id}/entries`, { method: "POST", body: JSON.stringify({ verses: [...sel], links, ...(forId ? { forUserId: forId } : {}) }) });
-      notify(forId ? t("Засчитано {a} за участника {name}. Команда выучила {s}", { a: verses(r.added), name: forName, s: r.sum }) : t("Засчитано {a}. Команда выучила {s}", { a: verses(r.added), s: r.sum })); setSel(new Set()); setLinks([]); onChanged(); if (forId) void loadOther(forId);
+      const r = await api<{ added: number; sum: number; learned?: number }>(`/api/games/${gameId}/battles/${b.id}/entries`, { method: "POST", body: JSON.stringify({ verses: [...sel], links, ...(forId ? { forUserId: forId } : {}) }) });
+      // Число команды — настоящие стихи: при защите ×2 sum у хранителей зачтённое, настоящее — learned (29.11).
+      const total = r.learned ?? r.sum;
+      notify(forId ? t("Засчитано {a} за участника {name}. Команда выучила {s}", { a: verses(r.added), name: forName, s: total }) : t("Засчитано {a}. Команда выучила {s}", { a: verses(r.added), s: total })); setSel(new Set()); setLinks([]); onChanged(); if (forId) void loadOther(forId);
     } catch (e) { setError(e instanceof ApiError ? (e.issues?.map((i) => i.message).join("; ") || e.message) : t("Ошибка сети")); }
     finally { setBusy(false); }
   }
@@ -437,7 +445,7 @@ function PassagePicker({ gameId, battleId, need, onChosen }: { gameId: string; b
   }
   const status = a ? (z ? `${a.c + 1}:${a.v + 1} — ${z.c + 1}:${z.v + 1} · ${verses(count)}` : t("начало {ref}, выберите конец", { ref: `${a.c + 1}:${a.v + 1}` })) : t("ничего не выбрано");
   return (
-    <div className="picker mt-3">
+    <div className="passage-picker mt-3">
       <p className="hint">{t("Нажмите первый и последний стих — не меньше {n}.", { n: verses(need) })}</p>
       <div className="field">
         <label htmlFor={"chapter-" + battleId}>{t("Глава")}</label>

@@ -27,7 +27,7 @@ async function feedUntil(cookie: string, kind: string, ms = 5000): Promise<Array
     await wait(50);
   }
 }
-type BattleView = { id: string; status: string; violation: boolean; defenseFactor: number; defenseNeed: number; mySide: string | null; defenseSum: number; allies: Array<{ id: string; status: string; team: { id: string } }>; allyCandidates: Array<{ id: string }>; myAlliance: { id: string; status: string } | null };
+type BattleView = { id: string; status: string; violation: boolean; defenseFactor: number; defenseNeed: number; defenseNeedReal?: number; mySide: string | null; defenseSum: number; allies: Array<{ id: string; status: string; team: { id: string } }>; allyCandidates: Array<{ id: string }>; myAlliance: { id: string; status: string } | null };
 const battlesOf = async (cookie: string) => (await get(`/api/games/${gameId}/my-battles`, cookie)).json().battles as BattleView[];
 
 beforeAll(async () => {
@@ -112,13 +112,14 @@ describe("нарушение мира", () => {
     // Союзник не отправляет ответ на проверку: это право хранителей.
     expect((await post(`/api/games/${gameId}/battles/${mine.id}/submit`, ck.cap3)).statusCode).not.toBe(200);
   });
-  it("две команды: вызов при мире удваивает защиту города", async () => {
+  it("две команды: вызов при мире на срок — каждый стих хранителей за два (ставка 10 — хватит 5)", async () => {
     await prisma.team.update({ where: { id: t3 }, data: { status: "defeated" } });
     await makePeace(ck.cap2, ck.cap1, t1, t2); // идущее испытание мир закрывает
     const declared = await post(`/api/games/${gameId}/my-city/${rutKey}/war`, ck.cap2, { bid: 10 });
     expect(declared.statusCode, declared.body).toBe(201);
     const b = (await battlesOf(ck.cap1)).find((x) => x.status === "QUEUED" || x.status === "ATTACK")!;
-    expect(b).toMatchObject({ violation: false, defenseFactor: 2, defenseNeed: 20 });
+    // Решение владельца 29.11: «Хранители учат 10 а считается за 20!!!!» — потребность ставка, стихи хранителей за два.
+    expect(b).toMatchObject({ violation: false, defenseFactor: 2, defenseNeed: 10, defenseNeedReal: 5 });
     expect(b.allyCandidates).toEqual([]);
     expect((await post(`/api/games/${gameId}/battles/${b.id}/allies`, ck.cap1, { teamId: t3 })).statusCode).toBe(409);
   });
