@@ -31,9 +31,17 @@ const left = (iso: string | null, now: number) => { if (!iso) return ""; const m
 /** Атака начата: по новой отметке или, у старых испытаний, по одобрению (тогда ответ начинался сразу). */
 const launchedAt = (b: BattleDto) => b.attackLaunchedAt ?? (b.status === "DEFENSE" || b.status === "REPELLED" || b.status === "WON" ? b.attackApprovedAt : null);
 
+/** Числа ответа хранителей для игрока — всегда настоящие стихи. При защите ×2 сервер шлёт defenseSum, defenseApproved и defenseNeed зачтённые
+ *  (настоящие × 2); игроку показываются defenseLearned, defenseLearnedApproved и defenseNeedReal (у старого ответа без них — деление на множитель). */
+export function defenseNums(b: BattleDto): { need: number; sum: number; approved: number } {
+  const need = b.defenseNeed ?? b.bid, f = Math.max(1, b.defenseFactor ?? 1);
+  if (f === 1) return { need, sum: b.defenseSum, approved: b.defenseApproved };
+  return { need: b.defenseNeedReal ?? Math.ceil(need / f), sum: b.defenseLearned ?? Math.round(b.defenseSum / f), approved: b.defenseLearnedApproved ?? Math.round(b.defenseApproved / f) };
+}
+
 /** Чей ход и что должно произойти. teamId — команда зрителя (у администратора нет). */
 export function trialTurn(b: BattleDto, teamId: string | null, now = Date.now()): Turn {
-  const need = b.defenseNeed ?? b.bid;
+  const dn = defenseNums(b), need = dn.need;
   const attacker = teamId === b.attacker.id, defender = teamId === b.defender.id || b.myAlliance?.status === "ACTIVE";
   switch (b.status) {
     case "QUEUED": return { who: "none", mine: false, text: t("Очередь: вызов начнётся, когда закончится идущее испытание города"), detail: "" };
@@ -42,8 +50,8 @@ export function trialTurn(b: BattleDto, teamId: string | null, now = Date.now())
       if (!b.attackApprovedAt) return { who: "admin", mine: false, text: t("Ход администратора: проверяет записи вызова"), detail: t("принято {a} из {b}", { a: b.attackApproved, b: b.bid }) };
       return { who: "attacker", mine: attacker, text: attacker ? t("Ваш ход: вызов одобрен — капитан нажимает «Испытать», когда команда готова") : t("Ход претендентов «{team}»: готовятся к испытанию", { team: b.attacker.name }), detail: `${t("испытать до {d}", { d: fmtDate(b.attackDeadline) })} · ${t("осталось {t}", { t: left(b.attackDeadline, now) })}` };
     case "DEFENSE":
-      if (!b.defenseDoneAt) return { who: "defender", mine: defender, text: defender ? t("Ваш ход: учите ответ, капитан отправляет его на проверку") : t("Ход хранителей «{team}»: учат ответ", { team: b.defender.name }), detail: `${defender || !teamId ? (b.defenseFactor ?? 1) > 1 ? t("зачтено {a} из {b}", { a: b.defenseSum, b: need }) + " · " : t("выучено {a} из {b}", { a: b.defenseSum, b: need }) + " · " : ""}${t("до {d}", { d: fmtDate(b.defenseDeadline) })} · ${t("осталось {t}", { t: left(b.defenseDeadline, now) })}` };
-      return { who: "admin", mine: false, text: t("Ход администратора: проверяет записи ответа"), detail: defender || !teamId ? ((b.defenseFactor ?? 1) > 1 ? t("зачтено {a} из {b}", { a: b.defenseApproved, b: need }) : t("принято {a} из {b}", { a: b.defenseApproved, b: need })) : "" };
+      if (!b.defenseDoneAt) return { who: "defender", mine: defender, text: defender ? t("Ваш ход: учите ответ, капитан отправляет его на проверку") : t("Ход хранителей «{team}»: учат ответ", { team: b.defender.name }), detail: `${defender || !teamId ? t("выучено {a} из {b}", { a: dn.sum, b: need }) + " · " : ""}${t("до {d}", { d: fmtDate(b.defenseDeadline) })} · ${t("осталось {t}", { t: left(b.defenseDeadline, now) })}` };
+      return { who: "admin", mine: false, text: t("Ход администратора: проверяет записи ответа"), detail: defender || !teamId ? t("принято {a} из {b}", { a: dn.approved, b: need }) : "" };
     case "REPELLED": return { who: "over", mine: false, text: t("Город устоял"), detail: `${b.defenseBid != null ? t("ответ: {n}", { n: verses(b.defenseBid) }) + " · " : ""}${day(b.resolvedAt)}` };
     case "WON": return { who: "over", mine: false, text: t("Город взят"), detail: `${t("ответ не сдан в срок")} · ${day(b.resolvedAt)}` };
     case "EXPIRED": return { who: "over", mine: false, text: t("Вызов сгорел"), detail: `${b.attackApprovedAt ? t("испытание не начато в срок") : t("не отправлен на проверку за срок")} · ${day(b.resolvedAt)}` };
@@ -53,7 +61,7 @@ export function trialTurn(b: BattleDto, teamId: string | null, now = Date.now())
 
 /** Этапы и их состояние по полям испытания. admin — подписи без счёта выученного (владелец 01.11: «мне параллельно»). */
 export function trialSteps(b: BattleDto, teamId: string | null, admin = false): Step[] {
-  const s = b.status, need = b.defenseNeed ?? b.bid;
+  const s = b.status, dn = defenseNums(b), need = dn.need;
   const defenderSees = !teamId || teamId === b.defender.id || b.myAlliance?.status === "ACTIVE";
   const approved = Boolean(b.attackApprovedAt), launched = launchedAt(b);
   const cancelled = s === "CANCELLED";
@@ -70,11 +78,11 @@ export function trialSteps(b: BattleDto, teamId: string | null, admin = false): 
     : launched ? { key: "attack", icon: "attack", cap: t("Испытание"), sub: day(launched), state: "done" }
     : s === "EXPIRED" && approved ? { key: "attack", icon: "attack", cap: t("Испытание"), sub: t("не начато"), state: "failed" }
     : { key: "attack", icon: "attack", cap: t("Испытание"), sub: "", state: "future" };
-  const answer: Step = s === "DEFENSE" && !b.defenseDoneAt ? { key: "answer", icon: "answer", cap: t("Ответ"), sub: admin ? verses(need) : defenderSees ? t("{a} из {b}", { a: b.defenseSum, b: need }) : verses(need), state: "current" }
+  const answer: Step = s === "DEFENSE" && !b.defenseDoneAt ? { key: "answer", icon: "answer", cap: t("Ответ"), sub: admin ? verses(need) : defenderSees ? t("{a} из {b}", { a: dn.sum, b: need }) : verses(need), state: "current" }
     : s === "DEFENSE" || s === "REPELLED" ? { key: "answer", icon: "answer", cap: t("Ответ"), sub: day(b.defenseDoneAt), state: "done" }
     : s === "WON" ? { key: "answer", icon: "answer", cap: t("Ответ"), sub: t("не сдан"), state: "failed" }
     : { key: "answer", icon: "answer", cap: t("Ответ"), sub: "", state: "future" };
-  const check2: Step = s === "DEFENSE" && b.defenseDoneAt ? { key: "check2", icon: "check", cap: t("Проверка"), sub: admin || !defenderSees ? "" : t("{a} из {b}", { a: b.defenseApproved, b: need }), state: "current" }
+  const check2: Step = s === "DEFENSE" && b.defenseDoneAt ? { key: "check2", icon: "check", cap: t("Проверка"), sub: admin || !defenderSees ? "" : t("{a} из {b}", { a: dn.approved, b: need }), state: "current" }
     : s === "REPELLED" ? { key: "check2", icon: "check", cap: t("Проверка"), sub: day(b.resolvedAt), state: "done" }
     : { key: "check2", icon: "check", cap: t("Проверка"), sub: "", state: "future" };
   const result: Step = s === "REPELLED" ? { key: "result", icon: "held", cap: t("Устоял"), sub: day(b.resolvedAt), state: "done" }
