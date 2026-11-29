@@ -255,7 +255,7 @@ export async function submitDefense(b: BattleWithEntries): Promise<{ ok: true; b
   // При множителе число зачтённое, а «не хватает» — в настоящих стихах: сколько ещё выучить (разбор 29.11).
   const mul = defenseMul(b);
   if (sum < need) return mul > 1
-    ? { ok: false, message: "Зачтено {sum} из {need}: не хватает {missing} стихов", vars: { sum, need, missing: Math.ceil((need - sum) / mul) } }
+    ? { ok: false, message: "Зачтено {sum} из {need} стихов: осталось выучить {missing}", vars: { sum, need, missing: Math.ceil((need - sum) / mul) } }
     : { ok: false, message: "Выучено {sum} из {need} стихов: не хватает {missing}", vars: { sum, need, missing: need - sum } };
   const upd = await prisma.battle.update({ where: { id: b.id }, data: { defenseDoneAt: new Date(), defenseBid: sum }, include: { entries: true } });
   // В летописи «{verses} стихов» — настоящие стихи (с весом воина), без множителя мира: удвоенное число не называется выученным.

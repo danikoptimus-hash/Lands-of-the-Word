@@ -69,7 +69,7 @@ describe("стих хранителей за два", () => {
     expect(await viewOf(b.id)).toMatchObject({ defenseFactor: 2, defenseNeed: 10, defenseNeedReal: 5, defenseSum: 8, defenseLearned: 4 });
     const short = await post(`/api/games/${gameId}/battles/${b.id}/submit`, ck.cap1);
     expect(short.statusCode).toBe(409);
-    expect(short.json().message).toBe("Зачтено 8 из 10: не хватает 1 стихов");
+    expect(short.json().message).toBe("Зачтено 8 из 10 стихов: осталось выучить 1");
     const five = await mark(b.id, "m1", [4]);
     expect(five.json()).toMatchObject({ sum: 10, learned: 5 });
     outbox.length = 0;
