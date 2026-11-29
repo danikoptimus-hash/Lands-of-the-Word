@@ -157,8 +157,8 @@ describe("задача запуска: ×2 от мира без срока сн�
     await new Promise((r) => setTimeout(r, 200));
     expect(restored(nicks.cap1).length).toBe(3);
     expect(restored(nicks.cap2).length).toBe(3);
-    expect(restored(nicks.cap1)[0]!.text).toContain("Для ответа вашему городу Руфь теперь нужно 30 стихов");
-    expect(restored(nicks.cap2)[0]!.text).toContain("Хранителям города Руфь теперь нужно 30 стихов");
+    expect(restored(nicks.cap1)[0]!.text).toContain("для ответа вашему городу Руфь теперь нужно столько стихов, сколько ставка, а не вдвое больше — 30.");
+    expect(restored(nicks.cap2)[0]!.text).toContain("хранителям города Руфь теперь нужно столько стихов, сколько ставка, а не вдвое больше — 30.");
     expect(restored(nicks.cap3).length).toBe(0);
     const row = (id: string) => prisma.battle.findUniqueOrThrow({ where: { id } });
     for (const id of [termless, termlessQueued, untilEnd]) {

@@ -276,7 +276,7 @@
 .verses li.on .box { border-color: var(--bronze); color: var(--bronze-ink); }
 .verses li.done button, .verses li.done button:disabled { background: var(--moss-soft); }
 .verses li.done .box { background: var(--moss-ink); border-color: var(--moss-ink); color: var(--paper-light); }
-.passage .strong, .picker .hint, .entry-form label { font-family: var(--font-ui); }
+.passage .strong, .passage-picker .hint, .entry-form label { font-family: var(--font-ui); }
 .progress span { background: var(--bronze); }
 
 /* ---------- «Как играть», «Что нового»: ярлычки оглавления плоские, бронзовые ромбы в списках ---------- */

@@ -63,7 +63,21 @@ beforeAll(async () => {
 afterAll(async () => { await cleanupFixtures(gameId); await prisma.game.deleteMany({ where: { id: gameId } }); await prisma.user.deleteMany({ where: { nickname: { in: Object.values(nicks) } } }); await app.close(); });
 
 describe("стих хранителей за два", () => {
-  it("ставка 10: с 4 стихами ответ не отправить («Зачтено 8 из 10: не хватает 1»), с 5 — вызов отбит; уровень с нуля — 10", async () => {
+  it("вызов при мире на срок: письма сторонам — «хватит стихов» и «стихи хранителей считаются за два»", async () => {
+    expect((await post(`/api/games/${gameId}/peace`, ck.cap2, { teamId: t1, days: 7 })).statusCode).toBe(200);
+    const inc = ((await get(`/api/games/${gameId}/peace`, ck.cap1)).json().teams as Array<{ team: { id: string }; peaceId: string }>).find((x) => x.team.id === t2)!;
+    expect((await post(`/api/games/${gameId}/peace/${inc.peaceId}/accept`, ck.cap1)).statusCode).toBe(200);
+    outbox.length = 0;
+    const declared = await post(`/api/games/${gameId}/my-city/${rutKey}/war`, ck.cap2, { bid: 11 });
+    expect(declared.statusCode, declared.body).toBe(201);
+    const mail = (who: keyof typeof nicks) => outbox.find((m) => m.to === `${nicks[who]}@example.com` && m.subject.includes("удвоена"));
+    for (let i = 0; i < 100 && (!mail("cap1") || !mail("cap2")); i++) await new Promise((res) => setTimeout(res, 20));
+    expect(mail("cap1")?.text).toContain("Мир нарушен, а в игре только две команды: каждый ваш стих в ответе за город Руфь считается за два — для ответа хватит 6.");
+    expect(mail("cap2")?.text).toContain("Вы нарушили мир: стихи хранителей города Руфь считаются за два.");
+    await prisma.battle.updateMany({ where: { gameId, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] } }, data: { status: "CANCELLED", resolvedAt: new Date() } });
+  });
+
+  it("ставка 10: с 4 стихами ответ не отправить («Зачтено 8 из 10 стихов: осталось выучить 1»), с 5 — вызов отбит; уровень с нуля — 10", async () => {
     const b = await mkDefense(10);
     expect((await mark(b.id, "m1", range(0, 3))).json().sum).toBe(8);
     expect(await viewOf(b.id)).toMatchObject({ defenseFactor: 2, defenseNeed: 10, defenseNeedReal: 5, defenseSum: 8, defenseLearned: 4 });
@@ -79,7 +93,7 @@ describe("стих хранителей за два", () => {
     const held = (who: keyof typeof nicks) => outbox.find((m) => m.to === `${nicks[who]}@example.com` && m.subject.includes("устоял"));
     for (let i = 0; i < 100 && (!held("cap1") || !held("cap2")); i++) await new Promise((res) => setTimeout(res, 20));
     expect(held("cap1")?.text).toContain("Ответ одобрен: зачтено 10 против 10. Город остаётся вашим, уровень испытания теперь 10.");
-    expect(held("cap2")?.text).toContain("Хранителям зачтено 10 стихов против ваших 10.");
+    expect(held("cap2")?.text).toContain("Хранителям зачтено 10 против вашей ставки 10.");
     for (let i = 0; i < 50 && !(await prisma.journal.findFirst({ where: { gameId, kind: "answer_submitted" } })); i++) await new Promise((res) => setTimeout(res, 20));
     expect((await prisma.journal.findFirstOrThrow({ where: { gameId, kind: "answer_submitted" } })).vars).toMatchObject({ verses: 5 });
     const done = await prisma.battle.findUniqueOrThrow({ where: { id: b.id } });
@@ -126,7 +140,8 @@ describe("стих хранителей за два", () => {
     // Письмо о старте ответа при ×2: сколько настоящих стихов хватит (20 ÷ 2) и зачтённое.
     const letter = () => outbox.find((m) => m.to === `${nicks.cap1}@example.com` && m.subject.includes("пошло время ответа"));
     for (let i = 0; i < 100 && !letter(); i++) await new Promise((res) => setTimeout(res, 20));
-    expect(letter()?.text).toContain("чтобы ответить на 20: каждый ваш стих считается за два — хватит 10. Уже зачтено: 30.");
+    expect(letter()?.text).toContain("Вызов одобрен. У вас 1 ч");
+    expect(letter()?.text).toContain("чтобы ответить на ставку 20: каждый ваш стих считается за два — хватит стихов: 10. Уже зачтено: 30.");
     const done = await prisma.battle.findUniqueOrThrow({ where: { id: b.id } });
     expect(done).toMatchObject({ status: "REPELLED", defenseBid: 30 });
   });
@@ -142,6 +157,18 @@ describe("стих хранителей за два", () => {
     expect(levelAfterRepel(5, 10, 2, 255)).toBe(10); // с нуля: ставка 10, выучено 5
     expect(levelAfterRepel(48, 96, 2, 50)).toBe(48); // не ниже настоящих
     expect(levelAfterRepel(23, 23, 1, 50)).toBe(23); // без множителя — как было
+  });
+
+  it("уровень не падает ниже прежнего, если предел сузился: был 48, ставка 53, выучено 27 (зачтено 54), предел к отражению 50", async () => {
+    expect(levelAfterRepel(27, 54, 2, 50, 48)).toBe(48);          // без опоры на прежний было бы 45
+    expect(levelAfterRepel(27, 54, 2, 255, 48)).toBe(54);
+    expect(levelAfterRepel(10, 10, 1, 50, 48)).toBe(10);          // без множителя — как было
+    // Через отражение: предел 255 (3 участника × 85), прежний уровень 252 > 255 − 5 — остаётся 252.
+    await prisma.mapNode.update({ where: { gameId_key: { gameId, key: rutKey } }, data: { defenseLevel: 252 } });
+    const b = await mkDefense(10, { defenseDoneAt: new Date() });
+    await prisma.battleEntry.create({ data: { battleId: b.id, side: "DEFENSE", teamId: t1, userId: uid.w1!, startIdx: 80, endIdx: 84, links: ["https://example.com/p"], status: "APPROVED", decidedAt: new Date() } });
+    await maybeRepel(await prisma.battle.findUniqueOrThrow({ where: { id: b.id }, include: { entries: true } }));
+    expect((await prisma.mapNode.findUniqueOrThrow({ where: { gameId_key: { gameId, key: rutKey } } })).defenseLevel).toBe(252);
   });
 
   it("стена в последнюю минуту сама отбивает вызов при ×2: ставка 10, блок в 10 стихов", async () => {
@@ -179,25 +206,27 @@ describe("стих хранителей за два", () => {
     await mkDefense(22, { declaredAt: new Date(Date.now() + 60_000), status: "QUEUED" }); // объявлен после первого запуска — нет
     const quiet = await prisma.game.create({ data: { name: "Без вызовов", status: "ACTIVE", teamCount: 2, createdById: uid.admin! } });
     const late = await prisma.game.create({ data: { name: "Поздняя", status: "ACTIVE", teamCount: 2, createdById: uid.admin! } });
+    // Задача трогает только партии этого теста: общая база с другими файлами тестов, их вызовы с ×2 не считаются.
+    const scope = [gameId, quiet.id, late.id];
     const to = (who: keyof typeof nicks, subj: string) => outbox.filter((m) => m.to === `${nicks[who]}@example.com` && m.subject.includes(subj));
     const settle = async (n: number) => { for (let i = 0; i < 100 && to("cap2", "стихи хранителей").length < n; i++) await new Promise((res) => setTimeout(res, 20)); await new Promise((res) => setTimeout(res, 200)); };
     const firstLine = (m: { text: string }) => m.text.split("\n")[0];
     try {
       outbox.length = 0;
-      expect(await noticeDoubleRecount(silent)).toBeGreaterThanOrEqual(4);
+      expect(await noticeDoubleRecount(silent, scope)).toBe(4);
       await settle(4);
       expect(to("cap1", "каждый ваш стих").map(firstLine).sort()).toEqual([
-        "Счёт исправлен: для ответа за город Руфь хватит 5 стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки.",
-        "Счёт исправлен: для ответа за город Руфь хватит 6 стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки.",
-        "Счёт исправлен: для ответа за город Руфь хватит 8 стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки.",
         "Счёт исправлен: каждый ваш стих в ответе за город Руфь считается за два — стихов уже хватает. Капитану нужно отправить ответ до конца срока.",
+        "Счёт исправлен: каждый ваш стих в ответе за город Руфь считается за два, а не нужно вдвое больше ставки. Для ответа хватит стихов: 5.",
+        "Счёт исправлен: каждый ваш стих в ответе за город Руфь считается за два, а не нужно вдвое больше ставки. Для ответа хватит стихов: 6.",
+        "Счёт исправлен: каждый ваш стих в ответе за город Руфь считается за два, а не нужно вдвое больше ставки. Для ответа хватит стихов: 8.",
       ]);
       expect(to("cap2", "стихи хранителей").map(firstLine)).toEqual(Array(4).fill("Счёт исправлен: стихи хранителей города Руфь считаются за два."));
       expect((await prisma.battle.findUniqueOrThrow({ where: { id: ready.id } })).defenseDoneAt).toBeNull(); // ответ сам не отправлен
       for (const id of [gameId, quiet.id, late.id]) expect(((await prisma.game.findUniqueOrThrow({ where: { id } })).settings as Record<string, unknown>).doubleNoticeAt).toBeTruthy();
       // Повторный запуск: отметки стоят — ничего не шлёт.
       outbox.length = 0;
-      expect(await noticeDoubleRecount(silent)).toBe(0);
+      expect(await noticeDoubleRecount(silent, scope)).toBe(0);
       await new Promise((res) => setTimeout(res, 300));
       expect(to("cap1", "каждый ваш стих").length + to("cap2", "стихи хранителей").length).toBe(0);
       // Партия без отметки при следующем запуске: отсечка — самая ранняя отметка другой партии. Вызов, объявленный до неё, —
@@ -206,9 +235,9 @@ describe("стих хранителей за два", () => {
       const base = { gameId: late.id, nodeKey: rutKey, bookCode: "rut", attackerId: t2, defenderId: t1, status: "QUEUED" as const, defenseFactor: 2, defenseCap: 255 };
       await prisma.battle.createMany({ data: [{ ...base, bid: 8, declaredAt: new Date("2026-11-21T10:00:00Z") }, { ...base, bid: 30, declaredAt: new Date() }] });
       outbox.length = 0;
-      expect(await noticeDoubleRecount(silent)).toBe(1);
+      expect(await noticeDoubleRecount(silent, scope)).toBe(1);
       await settle(1);
-      expect(to("cap1", "каждый ваш стих").map(firstLine)).toEqual(["Счёт исправлен: для ответа за город Руфь хватит 4 стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки."]);
+      expect(to("cap1", "каждый ваш стих").map(firstLine)).toEqual(["Счёт исправлен: каждый ваш стих в ответе за город Руфь считается за два, а не нужно вдвое больше ставки. Для ответа хватит стихов: 4."]);
     } finally {
       await prisma.battle.deleteMany({ where: { gameId: late.id } });
       await prisma.game.deleteMany({ where: { id: { in: [quiet.id, late.id] } } });

@@ -200,8 +200,8 @@ export async function undoTermlessDoubling(log: { info: (o: object, msg: string)
     if (!upd.count) continue;
     fixed++;
     const vars = { book: b.bookCode, need: Math.min(b.bid, b.defenseCap && b.defenseCap > 0 ? b.defenseCap : Infinity) };
-    notifyTeam(b.gameId, b.defenderId, "защита города {book} больше не удвоена", "Для ответа вашему городу {book} теперь нужно {need} стихов, а не вдвое больше: мир был без срока или до конца игры.", vars);
-    notifyTeam(b.gameId, b.attackerId, "защита города {book} больше не удвоена", "Хранителям города {book} теперь нужно {need} стихов, а не вдвое больше: мир был без срока или до конца игры.", vars);
+    notifyTeam(b.gameId, b.defenderId, "защита города {book} больше не удвоена", "Мир был без срока или до конца игры: для ответа вашему городу {book} теперь нужно столько стихов, сколько ставка, а не вдвое больше — {need}.", vars);
+    notifyTeam(b.gameId, b.attackerId, "защита города {book} больше не удвоена", "Мир был без срока или до конца игры: хранителям города {book} теперь нужно столько стихов, сколько ставка, а не вдвое больше — {need}.", vars);
   }
   if (fixed) log.info({ fixed }, "защита ×2 от мира без срока или до конца игры снята с идущих вызовов");
   return fixed;

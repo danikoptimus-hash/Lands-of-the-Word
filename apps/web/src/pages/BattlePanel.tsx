@@ -247,7 +247,7 @@ export function BattleCard({ gameId, b, teamId, isCaptain, canAlly = isCaptain, 
       <TrialFlow b={b} teamId={teamId} now={now} />
       <p className="muted small mt-2">
         {t("Ставка: {n}", { n: verses(b.bid) })}
-        {!attacker && need !== b.bid && ` · ${t("хранителям нужно {n}", { n: verses(need) })}`}
+        {!attacker && (mul > 1 || need !== b.bid) && ` · ${mul > 1 ? t("хранителям нужно выучить {n}", { n: verses(needReal) }) : t("хранителям нужно {n}", { n: verses(need) })}`}
         {b.status === "DEFENSE" && ` · ${t("вызов: {n} за {time}", { n: verses(b.bid), time: attackTime })}`}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -449,7 +449,7 @@ function PassagePicker({ gameId, battleId, need, doubled = false, onChosen }: { 
   }
   const status = a ? (z ? `${a.c + 1}:${a.v + 1} — ${z.c + 1}:${z.v + 1} · ${verses(count)}` : t("начало {ref}, выберите конец", { ref: `${a.c + 1}:${a.v + 1}` })) : t("ничего не выбрано");
   return (
-    <div className="picker mt-3">
+    <div className="passage-picker mt-3">
       <p className="hint">{doubled ? t("Нажмите первый и последний стих — не меньше {n}: каждый стих хранителей считается за два.", { n: verses(need) }) : t("Нажмите первый и последний стих — не меньше {n}.", { n: verses(need) })}</p>
       <div className="field">
         <label htmlFor={"chapter-" + battleId}>{t("Глава")}</label>

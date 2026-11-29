@@ -73,9 +73,10 @@ export function minBidFor(defenseLevel: number, penalty: number, rules: Rules): 
  * отметка), уже получили верный текст при вызове — им известие не шлётся. Запускать после undoTermlessDoubling: вызовы,
  * где ×2 снят, сюда не попадают.
  */
-export async function noticeDoubleRecount(log: { info: (o: object, msg: string) => void }): Promise<number> {
+export async function noticeDoubleRecount(log: { info: (o: object, msg: string) => void }, only?: string[]): Promise<number> {
   const now = new Date();
-  const games = await prisma.game.findMany({ where: { status: "ACTIVE" }, select: { id: true, settings: true } });
+  // only — для тестов: партии общей базы, которые задача может трогать (при запуске сервера — все).
+  const games = await prisma.game.findMany({ where: { status: "ACTIVE", ...(only ? { id: { in: only } } : {}) }, select: { id: true, settings: true } });
   const fresh = games.filter((g) => !(g.settings && typeof g.settings === "object" && "doubleNoticeAt" in (g.settings as object)));
   if (!fresh.length) return 0;
   const [first] = await prisma.$queryRaw<Array<{ at: string | null }>>`SELECT MIN("settings"->>'doubleNoticeAt') AS at FROM "Game" WHERE "settings" ? 'doubleNoticeAt'`;
@@ -86,7 +87,7 @@ export async function noticeDoubleRecount(log: { info: (o: object, msg: string) 
     // Ход ответа, ответ не отправлен, а зачтённого (как в submitDefense) уже хватает — отправить его должен капитан.
     const enough = b.status === "DEFENSE" && !b.defenseDoneAt && defenseScore(b, false) >= defenseNeed(b);
     if (enough) notifyTeam(b.gameId, b.defenderId, "защита города {book}: каждый ваш стих считается за два", "Счёт исправлен: каждый ваш стих в ответе за город {book} считается за два — стихов уже хватает. Капитану нужно отправить ответ до конца срока.", { book: b.bookCode });
-    else notifyTeam(b.gameId, b.defenderId, "защита города {book}: каждый ваш стих считается за два", "Счёт исправлен: для ответа за город {book} хватит {need} стихов — каждый ваш стих считается за два, а не нужно вдвое больше ставки.", { book: b.bookCode, need: defenseNeedReal(b) });
+    else notifyTeam(b.gameId, b.defenderId, "защита города {book}: каждый ваш стих считается за два", "Счёт исправлен: каждый ваш стих в ответе за город {book} считается за два, а не нужно вдвое больше ставки. Для ответа хватит стихов: {need}.", { book: b.bookCode, need: defenseNeedReal(b) });
     notifyTeam(b.gameId, b.attackerId, "защита города {book}: стихи хранителей считаются за два", "Счёт исправлен: стихи хранителей города {book} считаются за два.", { book: b.bookCode });
   }
   if (battles.length) log.info({ battles: battles.length }, "известие о счёте ×2 разослано");
@@ -111,9 +112,9 @@ export const defenseScore = (b: { entries: BattleEntry[]; defenseFactor: number 
 /**
  * Уровень города после отбитого вызова (решение владельца 04.10; с множителем мира — 29.11): без множителя — настоящие
  * стихи ответа M; с множителем — зачтённые, но не выше предела ответа − LEVEL_STEP (минимальная ставка следующего
- * вызова не выше предела ставки) и не ниже M.
+ * вызова не выше предела ставки), не ниже M и не ниже прежнего уровня города (предел мог сузиться за время вызова).
  */
-export const levelAfterRepel = (real: number, score: number, mul: number, cap: number): number => (mul > 1 ? Math.max(real, Math.min(score, cap - LEVEL_STEP)) : real);
+export const levelAfterRepel = (real: number, score: number, mul: number, cap: number, prev = 0): number => (mul > 1 ? Math.max(real, prev, Math.min(score, cap - LEVEL_STEP)) : real);
 /** Сколько настоящих стихов нужно хранителям при множителе: потребность ÷ множитель, с округлением вверх. */
 export const defenseNeedReal = (b: { bid: number; defenseFactor: number; defenseCap?: number | null }) => Math.ceil(defenseNeed(b) / defenseMul(b));
 
@@ -340,7 +341,7 @@ export async function launchAttack(b: BattleWithEntries): Promise<{ ok: true; ba
   const carried = defenseScore(upd, true);
   // При множителе главное число — сколько выучить (разбор 29.11): «…чтобы ответить на {verses}: каждый ваш стих считается за два — хватит {need}».
   const letter = defenseMul(b) > 1
-    ? "Вызов одобрен: {verses} стихов. У вас {hours} ч (до {deadline}), чтобы ответить на {verses}: каждый ваш стих считается за два — хватит {need}.{carried} Капитан выбирает отрывок из книги, участники отмечают выученные стихи и прикрепляют видео."
+    ? "Вызов одобрен. У вас {hours} ч (до {deadline}), чтобы ответить на ставку {verses}: каждый ваш стих считается за два — хватит стихов: {need}.{carried} Капитан выбирает отрывок из книги, участники отмечают выученные стихи и прикрепляют видео."
     : "Вызов одобрен: {verses} стихов. У вас {hours} ч (до {deadline}), чтобы выучить не меньше.{carried} Капитан выбирает отрывок из книги, участники отмечают выученные стихи и прикрепляют видео.";
   notifyTeam(b.gameId, b.defenderId, "пошло время ответа города {book}", (locale) => msg(locale, letter, { verses: b.bid, need: defenseNeedReal(b), hours, deadline: fmtDate(upd.defenseDeadline!, locale), carried: (carried ? msg(locale, " Уже зачтено: {n}.", { n: carried }) : "") + (wall.verses > 0 ? msg(locale, " Стена ({n} стихов) ляжет в ответ за минуту до конца времени.", { n: wall.verses }) : "") }), { book: b.bookCode });
   // Если зачтённых стихов уже хватает — ответ дан без единого нового стиха.
@@ -401,8 +402,9 @@ export async function maybeRepel(b: BattleWithEntries): Promise<BattleWithEntrie
   // для всех команд; личного штрафа отбитой команде нет (штраф копится только за сгоревшие вызовы).
   // При множителе мира (29.11, «считается за 20» действует и на уровень): уровень — зачтённая сумма, но не выше
   // предела ответа − 5 (иначе минимальная ставка следующего вызова выше предела ставки и город не вызвать) и не ниже
-  // настоящих стихов M. Без множителя — M, как было.
-  const level = levelAfterRepel(M, score, defenseMul(b), max);
+  // настоящих стихов M и не ниже прежнего уровня города. Без множителя — M, как было.
+  const prevLevel = (await prisma.mapNode.findUnique({ where: { gameId_key: { gameId: b.gameId, key: b.nodeKey } }, select: { defenseLevel: true } }))?.defenseLevel ?? 0;
+  const level = levelAfterRepel(M, score, defenseMul(b), max, prevLevel);
   const prevPenalty = (await prisma.teamCityState.findUnique({ where: { teamId_nodeKey: { teamId: b.attackerId, nodeKey: b.nodeKey } }, select: { attackPenalty: true } }))?.attackPenalty ?? 0;
   const [upd] = await prisma.$transaction([
     prisma.battle.update({ where: { id: b.id }, data: { status: "REPELLED", defenseBid: score, resolvedAt: now }, include: { entries: true } }),
@@ -415,7 +417,7 @@ export async function maybeRepel(b: BattleWithEntries): Promise<BattleWithEntrie
   if (lockedUntil) journal(b.gameId, "city_locked", { everyone: true, teamId: b.defenderId, vars: { book: b.bookCode, date: lockedUntil.toLocaleDateString("ru-RU", { timeZone: rules.timeZone }) } });
   const doubled = defenseMul(b) > 1;
   notifyTeam(b.gameId, b.defenderId, "город {book} устоял", (locale) => msg(locale, doubled ? "Ответ одобрен: зачтено {m} против {need}. Город остаётся вашим, уровень испытания теперь {level}." : "Ответ одобрен: {m} стихов против {need}. Город остаётся вашим, уровень испытания теперь {level}.", { m: score, need, level }) + (lockedUntil ? msg(locale, " Каждый участник выучил всю книгу: город закреплён до {date}.", { date: fmtDay(lockedUntil, locale) }) : ""), { book: b.bookCode });
-  notifyTeam(b.gameId, b.attackerId, "город {book} устоял", doubled ? "Хранителям зачтено {m} стихов против ваших {need}. Следующий вызов этому городу потребует не меньше {next}." : "Хранители ответили {m} стихами против ваших {need}. Следующий вызов этому городу потребует не меньше {next}.", { book: b.bookCode, m: score, need, next: minBidFor(level, prevPenalty, rules) });
+  notifyTeam(b.gameId, b.attackerId, "город {book} устоял", doubled ? "Хранителям зачтено {m} против вашей ставки {need}. Следующий вызов этому городу потребует не меньше {next}." : "Хранители ответили {m} стихами против ваших {need}. Следующий вызов этому городу потребует не меньше {next}.", { book: b.bookCode, m: score, need, next: minBidFor(level, prevPenalty, rules) });
   await startNextFromQueue(b.gameId, b.nodeKey);
   return upd;
 }
