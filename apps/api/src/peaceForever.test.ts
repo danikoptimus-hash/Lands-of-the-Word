@@ -23,8 +23,8 @@ const get = (url: string, cookie: string) => app.inject({ method: "GET", url, he
 type BattleView = { id: string; status: string; violation: boolean; defenseFactor: number; defenseNeed: number; mySide: string | null; allyCandidates: Array<{ id: string }> };
 const battlesOf = async (cookie: string) => (await get(`/api/games/${gameId}/my-battles`, cookie)).json().battles as BattleView[];
 const live = (b: BattleView) => b.status === "QUEUED" || b.status === "ATTACK";
-/** Старый мир без срока (из партий до 22.10): так он лежит в базе. */
-const oldPeace = (fromId: string, toId: string) => prisma.peace.create({ data: { gameId, fromId, toId, status: "ACTIVE", days: null, until: null, decidedAt: new Date() } });
+/** Старый мир без срока (days null) или до конца игры (days 0) из партий до правила 22.10: так он лежит в базе. */
+const oldPeace = (fromId: string, toId: string, days: null | 0 = null) => prisma.peace.create({ data: { gameId, fromId, toId, status: "ACTIVE", days, until: null, decidedAt: new Date() } });
 /** Закрыть идущий вызов прямо в базе, без штрафа за отмену, чтобы следующий шаг мог бросить вызов тому же городу. */
 const closeLive = () => prisma.battle.updateMany({ where: { gameId, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] } }, data: { status: "CANCELLED", resolvedAt: new Date() } });
 const silent = { info: () => undefined };
@@ -80,6 +80,18 @@ describe("мир без срока не удваивает защиту", () => 
     await closeLive();
   });
 
+  it("две команды: мир до конца игры (days 0) — тоже без ×2", async () => {
+    const p = await oldPeace(t2, t1, 0);
+    const war = (await get(`/api/games/${gameId}/my-city/${rutKey}/war`, ck.cap2)).json();
+    expect(war.peace).toMatchObject({ days: 0, defenseFactor: 1, allyCall: false });
+    const declared = await post(`/api/games/${gameId}/my-city/${rutKey}/war`, ck.cap2, { bid: 10 });
+    expect(declared.statusCode, declared.body).toBe(201);
+    expect(await prisma.peace.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "ENDED", violated: true, endedById: t2 });
+    const b = (await battlesOf(ck.cap1)).find(live)!;
+    expect(b).toMatchObject({ violation: true, defenseFactor: 1, defenseNeed: 10, mySide: "DEFENSE" });
+    await closeLive();
+  });
+
   it("две команды: мир на срок по-прежнему удваивает защиту", async () => {
     expect((await post(`/api/games/${gameId}/peace`, ck.cap2, { teamId: t1, days: 7 })).statusCode).toBe(200);
     const inc = ((await get(`/api/games/${gameId}/peace`, ck.cap1)).json().teams as Array<{ team: { id: string }; peaceId: string }>).find((x) => x.team.id === t2)!;
@@ -118,7 +130,7 @@ describe("мир заключается только на срок", () => {
 });
 
 describe("задача запуска: ×2 от мира без срока снимается с идущих вызовов", () => {
-  it("идущий вызов с ×2 от мира без срока → 1; от мира на срок и разрешённые не тронуты; повтор ничего не меняет", async () => {
+  it("идущий вызов с ×2 от мира без срока или до конца игры → 1; от мира на срок и разрешённые не тронуты; повтор ничего не меняет", async () => {
     const hour = 3_600_000, base = Date.now() - 10 * hour;
     const mk = async (at: number, status: "QUEUED" | "ATTACK" | "DEFENSE" | "REPELLED", days: number | null) => {
       const b = await prisma.battle.create({ data: { gameId, nodeKey: rutKey, bookCode: "rut", attackerId: t2, defenderId: t1, bid: 30, status, defenseFactor: 2, defenseCap: 50, declaredAt: new Date(at) } });
@@ -127,13 +139,14 @@ describe("задача запуска: ×2 от мира без срока сн�
     };
     const termless = await mk(base, "DEFENSE", null);
     const termlessQueued = await mk(base + hour, "QUEUED", null);
+    const untilEnd = await mk(base + 5 * hour, "ATTACK", 0);
     const term = await mk(base + 2 * hour, "ATTACK", 7);
     const resolved = await mk(base + 3 * hour, "REPELLED", null);
     // Вызов с ×2, у которого нет записи нарушенного мира рядом по времени, не трогается: связь не доказана.
     const unlinked = (await prisma.battle.create({ data: { gameId, nodeKey: rutKey, bookCode: "rut", attackerId: t2, defenderId: t1, bid: 30, status: "QUEUED", defenseFactor: 2, defenseCap: 50, declaredAt: new Date(base + 4 * hour) } })).id;
-    expect(await undoTermlessDoubling(silent)).toBeGreaterThanOrEqual(2);
+    expect(await undoTermlessDoubling(silent)).toBeGreaterThanOrEqual(3);
     const row = (id: string) => prisma.battle.findUniqueOrThrow({ where: { id } });
-    for (const id of [termless, termlessQueued]) {
+    for (const id of [termless, termlessQueued, untilEnd]) {
       const b = await row(id);
       expect(b).toMatchObject({ defenseFactor: 1, violation: true, bid: 30 });
       expect(defenseNeed(b)).toBe(30);
@@ -145,6 +158,7 @@ describe("задача запуска: ×2 от мира без срока сн�
     }
     expect(await undoTermlessDoubling(silent)).toBe(0);
     expect((await row(termless)).defenseFactor).toBe(1);
+    expect((await row(untilEnd)).defenseFactor).toBe(1);
     expect((await row(term)).defenseFactor).toBe(2);
     await closeLive();
   });

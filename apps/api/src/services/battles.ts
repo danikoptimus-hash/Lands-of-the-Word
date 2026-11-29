@@ -553,7 +553,7 @@ export async function warOptions(gameId: string, teamId: string, nodeKey: string
   // Мир не запрещает вызов (решение владельца 22.10), но нарушает его: интерфейс предупреждает.
   const peace = owner ? await prisma.peace.findFirst({ where: { gameId, status: "ACTIVE", OR: [{ fromId: teamId, toId: owner.teamId }, { fromId: owner.teamId, toId: teamId }], AND: [{ OR: [{ until: null }, { until: { gt: new Date() } }] }] }, select: { until: true, days: true } }) : null;
   // Чем кончится нарушение (как в вызове, routes/battles.ts): ×2 — только мир на срок в игре из двух команд
-  // (решение владельца 29.11: мир без срока защиту не удваивает); союзника можно звать при трёх командах и больше.
+  // (решение владельца 29.11: мир без срока или до конца игры защиту не удваивает); союзника можно звать при трёх командах и больше.
   const alive = peace ? await prisma.team.count({ where: { gameId, NOT: { status: "defeated" } } }) : 0;
   const peaceInfo = peace ? { until: peace.until, days: peace.days, defenseFactor: alive <= 2 && peaceDoublesDefense(peace.days) ? 2 : 1, allyCall: alive >= 3 } : null;
   return { peace: peaceInfo, defenseLevel: node.defenseLevel, sumMode: node.sumMode, locked, lockedUntil: locked ? node.lockedUntil : null, maxed: node.maxReachedAt !== null, bookVerses: book?.total ?? null, penalty, minBid, maxBid, maxBidClosed, ownerMembers, attackDays: rules.attackDays, burnPenalty: rules.burnPenalty, cancelPenalty: CANCEL_PENALTY, canDeclare: reason === null, reason, owner: owner?.team ?? null };

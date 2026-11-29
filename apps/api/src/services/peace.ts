@@ -81,7 +81,7 @@ export async function decidePeace(gameId: string, peaceId: string, teamId: strin
   if (p.status !== "PROPOSED") return { ok: false, message: "Предложение уже рассмотрено" };
   // Предложение без срока или «до конца игры» из старой партии принять нельзя (решение владельца 29.11: «такой функции
   // заключить навсегда не было, только на время»); отклонить — можно.
-  if (accept && !hasTerm(p.days)) return { ok: false, message: "Это предложение мира без срока: мир заключается только на срок в днях — предложите его заново" };
+  if (accept && !hasTerm(p.days)) return { ok: false, message: "Это предложение мира без срока или до конца игры: мир заключается только на срок в днях — предложите его заново" };
   const now = new Date();
   const until = p.days && p.days > 0 ? new Date(now.getTime() + p.days * DAY) : null;
   await prisma.peace.update({ where: { id: p.id }, data: { status: accept ? "ACTIVE" : "DECLINED", decidedAt: now, until: accept ? until : null } });
@@ -160,11 +160,11 @@ export async function closeTrialsForAllPeaces(log: { info: (o: object, msg: stri
 }
 
 /**
- * Защита города ×2 при нарушении мира в игре из двух команд — только у мира на срок (решение владельца 29.11: «для тех
- * команд, которые заключили навсегда, отмени X2. Потому что это несправедливо»). Мир без срока (days = null, из партий
- * до 22.10) нарушается так же, как раньше, но защиту не удваивает.
+ * Защита города ×2 при нарушении мира в игре из двух команд — только у мира на срок от одного дня (решение владельца
+ * 29.11: «для тех команд, которые заключили навсегда, отмени X2. Потому что это несправедливо»). Мир без срока или до
+ * конца игры (days = null или 0, из партий до правила 22.10) нарушается так же, как раньше, но защиту не удваивает.
  */
-export const peaceDoublesDefense = (days: number | null): boolean => days !== null;
+export const peaceDoublesDefense = (days: number | null): boolean => days !== null && days >= 1;
 
 /** Вызов и запись нарушенного им мира: violatePeace кончает мир сразу после создания вызова (Battle.declaredAt). */
 const VIOLATION_LINK_BEFORE_MS = 10_000, VIOLATION_LINK_AFTER_MS = 120_000;
@@ -172,7 +172,7 @@ const VIOLATION_LINK_BEFORE_MS = 10_000, VIOLATION_LINK_AFTER_MS = 120_000;
 /**
  * Разово при запуске (решение владельца 29.11: «Нужно отменить X2 во всех текущих активных сессиях. У них не должно
  * сработать X2 защита… Именно для тех, между которыми был заключен мир навсегда»): у идущих вызовов (в очереди, ход
- * нападения, ход ответа) идущих партий, где защита удвоена нарушением мира без срока, множитель становится 1 —
+ * нападения, ход ответа) идущих партий, где защита удвоена нарушением мира без срока или до конца игры, множитель — 1:
  * хранителям снова нужно столько, сколько ставка (в пределах предела ответа), потребность только уменьшается.
  * Какой мир нарушен вызовом, видно по записи мира: violated, кончила команда претендентов, кончился в те же секунды,
  * когда объявлен вызов. Вызов получает violation: раньше «мир нарушен» и знание хранителей о вызове давал множитель.
@@ -193,14 +193,14 @@ export async function undoTermlessDoubling(log: { info: (o: object, msg: string)
     await prisma.battle.update({ where: { id: b.id }, data: { defenseFactor: 1, violation: true } });
     fixed++;
   }
-  if (fixed) log.info({ fixed }, "защита ×2 от мира без срока снята с идущих вызовов");
+  if (fixed) log.info({ fixed }, "защита ×2 от мира без срока или до конца игры снята с идущих вызовов");
   return fixed;
 }
 
 /**
  * Нарушение мира вызовом (решение владельца 22.10): вызов при действующем мире разрешён, но мир кончается сразу,
  * нарушитель записывается, всем командам — новость, пострадавшим — уведомление. Возвращает срок нарушенного мира
- * (days; null — мир без срока из старых партий) или null, если мира не было.
+ * (days; null — мир без срока, 0 — до конца игры, оба из старых партий) или null, если мира не было.
  */
 export async function violatePeace(gameId: string, attackerId: string, defenderId: string, bookCode: string): Promise<{ days: number | null } | null> {
   const p = await prisma.peace.findFirst({ where: { gameId, status: "ACTIVE", OR: [{ fromId: attackerId, toId: defenderId }, { fromId: defenderId, toId: attackerId }], AND: [{ OR: [{ until: null }, { until: { gt: new Date() } }] }] }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });

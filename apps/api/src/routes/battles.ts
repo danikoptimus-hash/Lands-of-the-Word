@@ -342,8 +342,9 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
     const created = await prisma.battle.create({ data: { gameId: id, nodeKey, bookCode: node.bookCode!, attackerId: m.team.id, defenderId: o.owner.id, bid: body.bid, sumMode, status: "QUEUED", afterBurn: last?.status === "EXPIRED", defenseCap: o.maxBid } });
     // Вызов при действующем мире нарушает его (решение владельца 22.10). Две команды в игре — защита города вдвое;
     // три и больше — хранители могут просить третью команду о защитном союзе.
-    // Мир без срока (из партий до 22.10) защиту не удваивает (решение владельца 29.11: «для тех команд, которые заключили
-    // навсегда, отмени X2»): вызов отмечается нарушением мира, как при трёх командах, — хранители видят его и «мир нарушен».
+    // Мир без срока или до конца игры (из партий до правила 22.10) защиту не удваивает (решение владельца 29.11: «для тех
+    // команд, которые заключили навсегда, отмени X2»): вызов отмечается нарушением мира, как при трёх командах, — хранители
+    // видят его и «мир нарушен».
     const broken = await violatePeace(id, m.team.id, o.owner.id, node.bookCode ?? "");
     if (broken) {
       const alive = await prisma.team.count({ where: { gameId: id, NOT: { status: "defeated" } } });

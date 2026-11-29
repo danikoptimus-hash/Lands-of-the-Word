@@ -496,7 +496,7 @@ const EN: Record<string, string> = {
   "Команда выбыла из игры": "The team is out of the game",
   "Мир с этой командой уже действует": "Peace with this team is already in force",
   "Предложение мира уже ждёт ответа": "A peace offer is already awaiting an answer",
-  "Предложение не найдено": "Offer not found", "Предложение уже рассмотрено": "The offer has already been answered", "Мир заключается только на срок в днях": "Peace is made only for a term in days", "Это предложение мира без срока: мир заключается только на срок в днях — предложите его заново": "This peace offer has no term: peace is made only for a term in days — offer it again",
+  "Предложение не найдено": "Offer not found", "Предложение уже рассмотрено": "The offer has already been answered", "Мир заключается только на срок в днях": "Peace is made only for a term in days", "Это предложение мира без срока или до конца игры: мир заключается только на срок в днях — предложите его заново": "This peace offer has no term or lasts until the end of the game: peace is made only for a term in days — offer it again",
   "Мир не найден": "Peace not found", "Мир не действует": "The peace is not in force",
   "У вашей учётки нет почты: укажите её в настройках, чтобы отправить тестовое письмо": "Your account has no email: add one in the settings to send a test message",
   "Вручную подтверждаются только тестовые аккаунты с почтой на example.com": "Only test accounts with an example.com email can be confirmed manually",

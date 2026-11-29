@@ -555,6 +555,9 @@ export const PLAYER: Record<string, string> = {
   "Открытых перекрёстков": "Crossroads revealed",
   // Нарушение мира и защитный союз (22.10)
   "Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители смогут позвать на защиту другую команду или получат двойную защиту, если команд в игре две.": "This will break the peace with the keepers{until}: the peace ends, every team learns about it, and the keepers can call another team to their defence, or get double defence if there are only two teams in the game.",
+  "Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители смогут позвать на защиту другую команду.": "This will break the peace with the keepers{until}: the peace ends, every team learns about it, and the keepers can call another team to their defence.",
+  "Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом, а хранители получат двойную защиту.": "This will break the peace with the keepers{until}: the peace ends, every team learns about it, and the keepers get double defence.",
+  "Это нарушит мир с хранителями{until}: мир кончится, все команды узнают об этом.": "This will break the peace with the keepers{until}: the peace ends and every team learns about it.",
   "Нарушить мир и испытать город со ставкой {n}?": "Break the peace and challenge the city with a bid of {n}?", "Нарушить мир": "Break the peace",
   "У вас мир с хранителями этого города{until}: вызов нарушит его.": "You are at peace with this city’s keepers{until}: a challenge will break it.",
   "Команда «{team}» узнает, что мир нарушен, и сможет принять союз: её участники будут учить стихи ответа вместе с вами.": "Team “{team}” will learn that the peace was broken and can accept the alliance: its members will learn the answer verses together with you.",
