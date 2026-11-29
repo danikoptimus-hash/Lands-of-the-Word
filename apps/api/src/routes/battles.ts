@@ -8,7 +8,7 @@ import { requireUser } from "../auth.js";
 import { err } from "../services/i18n.js";
 import { isLeader, requireActiveMember, requireAdmin, requireMember } from "./teamMap.js";
 import { formatRange, loadBook, refToIndex, parseRef, verseText, type BibleBook } from "../services/bible.js";
-import { afterReject, approveAttack, ATTACK_MIN_RUN, CANCEL_PENALTY, cancelAttack, defenseNeed, gameRules, hasRun, launchAttack, maybeRepel, minBidFor, startAttack, submitAttack, submitDefense, sumVerses, sweep, toRanges, userVerses, warOptions, type BattleWithEntries } from "../services/battles.js";
+import { afterReject, approveAttack, ATTACK_MIN_RUN, CANCEL_PENALTY, cancelAttack, defenseNeed, defenseNeedReal, defenseScore, gameRules, hasRun, launchAttack, maybeRepel, minBidFor, startAttack, submitAttack, submitDefense, sumVerses, sweep, toRanges, userVerses, warOptions, type BattleWithEntries } from "../services/battles.js";
 import type { Rules } from "../services/rules.js";
 import { notifyAdmins, notifyTeam, notifyUser } from "../services/notify.js";
 import { declareSiege, siegeOptions } from "../services/siege.js";
@@ -114,7 +114,10 @@ async function view(b: Full, users: Map<string, string>, forTeamId: string | nul
     declaredAt: b.declaredAt, startedAt: b.startedAt, attackDeadline: b.attackDeadline, attackDoneAt: b.attackDoneAt, attackApprovedAt: b.attackApprovedAt, attackLaunchedAt: b.attackLaunchedAt,
     defenseDeadline: b.defenseDeadline, defenseDoneAt: b.defenseDoneAt, resolvedAt: b.resolvedAt,
     attackSum: sumVerses(b.entries, "ATTACK", false), attackApproved: sumVerses(b.entries, "ATTACK", true),
-    defenseSum: hideDefense ? 0 : sumVerses(b.entries, "DEFENSE", false), defenseApproved: hideDefense ? 0 : sumVerses(b.entries, "DEFENSE", true),
+    // Стихи хранителей: defenseSum и defenseApproved — зачтённые (× множитель мира, решение владельца 29.11), их и сравнивают
+    // с defenseNeed; настоящие — defenseLearned и defenseLearnedApproved; defenseNeedReal — сколько настоящих нужно.
+    defenseSum: hideDefense ? 0 : defenseScore(b, false), defenseApproved: hideDefense ? 0 : defenseScore(b, true),
+    defenseLearned: hideDefense ? 0 : sumVerses(b.entries, "DEFENSE", false), defenseLearnedApproved: hideDefense ? 0 : sumVerses(b.entries, "DEFENSE", true), defenseNeedReal: defenseNeedReal(b),
     entries, myVerses: my, learnedVerses: learned, bookTotal: book?.total ?? null,
     attackClock: forTeamId === null || mySide === "ATTACK" ? attackClockOf(b, rules, now, storm) : null,
     defenseClock: forTeamId === null || mySide === "DEFENSE" ? defenseClockOf(b, rules, now, storm, night) : null,
@@ -272,8 +275,10 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
     const passage = b && side === "DEFENSE" && b.defenseStart != null && b.defenseEnd != null ? { start: b.defenseStart, end: b.defenseEnd }
       : b && side === "ATTACK" && b.passageStart != null && b.passageEnd != null ? { start: b.passageStart, end: b.passageEnd } : null;
     // Сколько уже есть у стороны в этом испытании (отмечено и зачтено, с весом воина) — для итога на карте.
-    const have = b && side ? sumVerses(b.entries, side, false) : null;
-    return { book: { code: book.code, name: BOOKS.find((x) => x.code === q.book)?.nameRu ?? q.book, verseCounts: book.verseCounts, total: book.total }, need: b ? (side === "ATTACK" ? b.bid : defenseNeed(b)) : null, have, passage, canPlan: isLeader(m), members: rows, plan };
+    // У хранителей have — зачтённое (× множитель мира, 29.11), как и need; factor — сам множитель (1 у претендентов).
+    const have = b && side ? (side === "DEFENSE" ? defenseScore(b, false) : sumVerses(b.entries, side, false)) : null;
+    const factor = b && side === "DEFENSE" ? Math.max(1, b.defenseFactor) : 1;
+    return { book: { code: book.code, name: BOOKS.find((x) => x.code === q.book)?.nameRu ?? q.book, verseCounts: book.verseCounts, total: book.total }, need: b ? (side === "ATTACK" ? b.bid : defenseNeed(b)) : null, have, factor, passage, canPlan: isLeader(m), members: rows, plan };
   });
 
   /** План заучивания: капитан отмечает (или снимает отметку), кто из команды учит стих книги. Того, кто стих уже сдал, отметить нельзя. */
@@ -351,10 +356,13 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
       if (alive <= 2 && !peaceDoublesDefense(broken.days)) {
         await prisma.battle.update({ where: { id: created.id }, data: { violation: true } });
       } else if (alive <= 2) {
-        await prisma.battle.update({ where: { id: created.id }, data: { defenseFactor: 2 } });
-        notifyTeam(id, o.owner.id, "защита города {book} удвоена", "Мир нарушен, а в игре только две команды: для ответа вашему городу {book} нужно вдвое больше стихов, чем ставка претендентов — {need}.", { book: node.bookCode ?? "", need: body.bid * 2 });
-        notifyTeam(id, m.team.id, "защита города {book} удвоена", "Вы нарушили мир: хранителям города {book} хватит вдвое больше стихов, чем ваша ставка — {need}.", { book: node.bookCode ?? "", need: body.bid * 2 });
-        for (const tid of [o.owner.id, m.team.id]) journal(id, "defense_doubled", { teamId: tid, vars: { book: node.bookCode ?? "", need: body.bid * 2 } });
+        // Каждый стих хранителей в ответе считается за два (решение владельца 29.11: «Хранители учат 10 а считается за 20!!!!»);
+        // need — сколько настоящих стихов хватит (ставка ÷ 2 вверх, в пределах предела ответа).
+        const doubled = await prisma.battle.update({ where: { id: created.id }, data: { defenseFactor: 2 } });
+        const need = defenseNeedReal(doubled);
+        notifyTeam(id, o.owner.id, "защита города {book} удвоена", "Мир нарушен, а в игре только две команды: каждый ваш стих в ответе за город {book} считается за два — для ответа хватит {need}.", { book: node.bookCode ?? "", need });
+        notifyTeam(id, m.team.id, "защита города {book} удвоена", "Вы нарушили мир: стихи хранителей города {book} считаются за два.", { book: node.bookCode ?? "" });
+        for (const tid of [o.owner.id, m.team.id]) journal(id, "defense_doubled", { teamId: tid, vars: { book: node.bookCode ?? "", need } });
       } else {
         await prisma.battle.update({ where: { id: created.id }, data: { violation: true } });
         notifyTeam(id, o.owner.id, "мир нарушен: можно позвать союзника", "Команда «{team}» нарушила мир вызовом вашему городу {book}. Вы можете попросить другую команду о защитном союзе: её участники будут учить стихи ответа вместе с вами. Кнопка — в карточке испытания.", { team: m.team.name, book: node.bookCode ?? "" });
@@ -471,7 +479,8 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
     publish(id, { type: "battles", teamId: m.team.id });
     publish(id, { type: "submissions" });
     // Письмо администратору на каждую отметку стиха отменено (решение владельца 18.09, A-13): сдача стороны приходит одним письмом.
-    return reply.code(201).send({ ok: true, added: fresh.length, sum: sumVerses(full.entries, side, false) });
+    // sum — зачтённое стороной (у хранителей × множитель мира, 29.11); learned — настоящие стихи.
+    return reply.code(201).send({ ok: true, added: fresh.length, sum: side === "DEFENSE" ? defenseScore(full, false) : sumVerses(full.entries, side, false), learned: sumVerses(full.entries, side, false) });
   });
 
   /**
