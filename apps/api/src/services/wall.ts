@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { publish } from "./events.js";
 import { formatRange, loadBook, type BibleBook } from "./bible.js";
 import { journal } from "./journal.js";
-import { defenseNeed, gameRules, maybeRepel, sumVerses, type BattleWithEntries } from "./battles.js";
+import { defenseMul, defenseNeed, defenseScore, gameRules, maybeRepel, sumVerses, type BattleWithEntries } from "./battles.js";
 
 /**
  * Городская стена (решение владельца 01.11: «город, которым владеет команда, может быть укреплён стеной»).
@@ -137,9 +137,10 @@ export async function wallVersesOf(gameId: string, bookCode: string, userId: str
 export async function applyWall(b: BattleWithEntries): Promise<{ battle: BattleWithEntries; added: number; burnt: number; cracked: number }> {
   const none = { battle: b, added: 0, burnt: 0, cracked: 0 };
   if (b.status !== "DEFENSE") return none;
-  const need = defenseNeed(b);
+  // Счёт — зачтённый (стихи хранителей × множитель мира, решение владельца 29.11): стена докладывает только недостающее.
+  const need = defenseNeed(b), mul = defenseMul(b);
   let entries = b.entries;
-  if (sumVerses(entries, "DEFENSE", true) >= need) return none;
+  if (defenseScore({ entries, defenseFactor: b.defenseFactor }, true) >= need) return none;
   const [blocks, members] = await Promise.all([
     prisma.wallBlock.findMany({ where: { ...heldBy(b.defenderId), nodeKey: b.nodeKey, status: "APPROVED", usedAt: null, repairOfId: null }, orderBy: { createdAt: "asc" } }),
     memberIds(b.defenderId),
@@ -150,16 +151,16 @@ export async function applyWall(b: BattleWithEntries): Promise<{ battle: BattleW
   let burnt = 0, cracked = 0, added = 0;
   for (const w of blocks) {
     if (!teamBlock(w) && !members.has(w.userId)) continue;
-    const have = sumVerses(entries, "DEFENSE", true);
+    const have = defenseScore({ entries, defenseFactor: b.defenseFactor }, true);
     if (have >= need) break;
     const intactEnd = w.endIdx - w.missing, avail = intactEnd - w.startIdx + 1;
     if (avail <= 0) continue;
-    const take = Math.min(avail, Math.ceil((need - have) / Math.max(1, w.weight)));
+    const take = Math.min(avail, Math.ceil((need - have) / (Math.max(1, w.weight) * mul)));
     const s = intactEnd - take + 1, e = intactEnd;
     rows.push({ battleId: b.id, side: "DEFENSE", teamId: b.defenderId, userId: w.userId, startIdx: s, endIdx: e, links: w.links.slice(0, 20), weight: w.weight, note: w.cargo ? CARGO_NOTE : WALL_NOTE, status: "APPROVED", carried: true, decidedAt: now });
     // Сумма считается по людям и стихам: кладём, пока ставка не перекрыта.
     entries = [...entries, { id: w.id, battleId: b.id, side: "DEFENSE", teamId: b.defenderId, userId: w.userId, startIdx: s, endIdx: e, links: w.links, note: w.cargo ? CARGO_NOTE : WALL_NOTE, status: "APPROVED", adminComment: "", weight: w.weight, carried: true, createdAt: now, decidedAt: now }];
-    added += take * w.weight;
+    added += take * w.weight * mul;
     if (take === avail) { updates.push(prisma.wallBlock.update({ where: { id: w.id }, data: { usedBattleId: b.id, usedAt: now, missing: w.endIdx - w.startIdx + 1 } })); burnt += w.weight; }
     else { updates.push(prisma.wallBlock.update({ where: { id: w.id }, data: { usedBattleId: b.id, missing: w.missing + take } })); cracked += 1; }
   }
@@ -183,7 +184,7 @@ export async function layWallBeforeDeadline(b: BattleWithEntries): Promise<void>
   const { battle, added, burnt, cracked } = await applyWall({ ...b, wallAppliedAt: new Date() });
   if (added === 0) return;
   journal(b.gameId, "wall_applied", { teamId: b.defenderId, vars: { book: b.bookCode, n: added, burnt: wallBurntText(burnt, cracked), k: burnt, c: cracked } });
-  const carried = sumVerses(battle.entries, "DEFENSE", true);
+  const carried = defenseScore(battle, true);
   if (carried >= defenseNeed(battle)) {
     const done = await prisma.battle.update({ where: { id: b.id }, data: { defenseDoneAt: new Date(), defenseBid: carried }, include: { entries: true } });
     await maybeRepel(done);
@@ -202,7 +203,7 @@ export async function layApprovedBlockIntoDefense(gameId: string, teamId: string
   const { battle, added, burnt, cracked } = await applyWall(b);
   if (added === 0) return;
   journal(gameId, "wall_applied", { teamId, vars: { book: b.bookCode, n: added, burnt: wallBurntText(burnt, cracked), k: burnt, c: cracked } });
-  const carried = sumVerses(battle.entries, "DEFENSE", true);
+  const carried = defenseScore(battle, true);
   if (carried >= defenseNeed(battle)) {
     const done = await prisma.battle.update({ where: { id: b.id }, data: { defenseDoneAt: new Date(), defenseBid: carried }, include: { entries: true } });
     await maybeRepel(done);
