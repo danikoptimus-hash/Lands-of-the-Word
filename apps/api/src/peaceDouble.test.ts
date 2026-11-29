@@ -72,8 +72,16 @@ describe("стих хранителей за два", () => {
     expect(short.json().message).toBe("Зачтено 8 из 10: не хватает 1 стихов");
     const five = await mark(b.id, "m1", [4]);
     expect(five.json()).toMatchObject({ sum: 10, learned: 5 });
+    outbox.length = 0;
     expect((await post(`/api/games/${gameId}/battles/${b.id}/submit`, ck.cap1)).statusCode).toBe(200);
     await approveAll(b.id);
+    // Письма об отражении: удвоенное число названо «зачтено», а не выученными стихами; в летописи — настоящие стихи.
+    const held = (who: keyof typeof nicks) => outbox.find((m) => m.to === `${nicks[who]}@example.com` && m.subject.includes("устоял"));
+    for (let i = 0; i < 100 && (!held("cap1") || !held("cap2")); i++) await new Promise((res) => setTimeout(res, 20));
+    expect(held("cap1")?.text).toContain("Ответ одобрен: зачтено 10 против 10. Город остаётся вашим, уровень испытания теперь 10.");
+    expect(held("cap2")?.text).toContain("Хранителям зачтено 10 стихов против ваших 10.");
+    for (let i = 0; i < 50 && !(await prisma.journal.findFirst({ where: { gameId, kind: "answer_submitted" } })); i++) await new Promise((res) => setTimeout(res, 20));
+    expect((await prisma.journal.findFirstOrThrow({ where: { gameId, kind: "answer_submitted" } })).vars).toMatchObject({ verses: 5 });
     const done = await prisma.battle.findUniqueOrThrow({ where: { id: b.id } });
     expect(done).toMatchObject({ status: "REPELLED", defenseBid: 10 });
     expect((await prisma.mapNode.findUniqueOrThrow({ where: { gameId_key: { gameId, key: rutKey } } })).defenseLevel).toBe(10);
