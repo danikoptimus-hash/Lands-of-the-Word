@@ -4,7 +4,7 @@ import { buildApp } from "./app.js";
 import { prisma } from "./db.js";
 import { cleanupFixtures, readyForStart, registerVerified, setGamePhase } from "./testAuth.js";
 import { proposePeace, undoTermlessDoubling } from "./services/peace.js";
-import { defenseNeed } from "./services/battles.js";
+import { defenseNeed, defenseNeedReal } from "./services/battles.js";
 import { outbox } from "./services/mail.js";
 
 /**
@@ -21,7 +21,7 @@ const content = JSON.parse(await readFile(new URL("../../../content/cities/rut.j
 const allTasks = content.tasks.map((_, i) => i);
 const post = (url: string, cookie: string, payload: unknown = {}) => app.inject({ method: "POST", url, headers: { cookie }, payload: payload as Record<string, unknown> });
 const get = (url: string, cookie: string) => app.inject({ method: "GET", url, headers: { cookie } });
-type BattleView = { id: string; status: string; violation: boolean; defenseFactor: number; defenseNeed: number; mySide: string | null; allyCandidates: Array<{ id: string }> };
+type BattleView = { id: string; status: string; violation: boolean; defenseFactor: number; defenseNeed: number; defenseNeedReal?: number; mySide: string | null; allyCandidates: Array<{ id: string }> };
 const battlesOf = async (cookie: string) => (await get(`/api/games/${gameId}/my-battles`, cookie)).json().battles as BattleView[];
 const live = (b: BattleView) => b.status === "QUEUED" || b.status === "ATTACK";
 /** Старый мир без срока (days null) или до конца игры (days 0) из партий до правила 22.10: так он лежит в базе. */
@@ -103,7 +103,7 @@ describe("мир без срока не удваивает защиту", () => 
     const declared = await post(`/api/games/${gameId}/my-city/${rutKey}/war`, ck.cap2, { bid: 10 });
     expect(declared.statusCode, declared.body).toBe(201);
     const b = (await battlesOf(ck.cap1)).find(live)!;
-    expect(b).toMatchObject({ violation: false, defenseFactor: 2, defenseNeed: 20 });
+    expect(b).toMatchObject({ violation: false, defenseFactor: 2, defenseNeed: 10, defenseNeedReal: 5 });
     await closeLive();
   });
 });
@@ -164,12 +164,13 @@ describe("задача запуска: ×2 от мира без срока сн�
     for (const id of [termless, termlessQueued, untilEnd]) {
       const b = await row(id);
       expect(b).toMatchObject({ defenseFactor: 1, violation: true, bid: 30 });
-      expect(defenseNeed(b)).toBe(30);
+      expect(defenseNeed(b)).toBe(30); expect(defenseNeedReal(b)).toBe(30);
     }
     for (const id of [term, resolved, unlinked, otherPair]) {
       const b = await row(id);
       expect(b).toMatchObject({ defenseFactor: 2, violation: false });
-      expect(defenseNeed(b)).toBe(50); // 30 × 2 = 60, предел ответа 50
+      // ×2 остался: нужно 30 зачтённых, то есть 15 настоящих стихов (каждый за два, решение владельца 29.11).
+      expect(defenseNeed(b)).toBe(30); expect(defenseNeedReal(b)).toBe(15);
     }
     outbox.length = 0;
     expect(await undoTermlessDoubling(silent)).toBe(0);

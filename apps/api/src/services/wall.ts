@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { publish } from "./events.js";
 import { formatRange, loadBook, type BibleBook } from "./bible.js";
 import { journal } from "./journal.js";
-import { defenseMul, defenseNeed, defenseScore, gameRules, maybeRepel, sumVerses, type BattleWithEntries } from "./battles.js";
+import { defenseMul, defenseNeed, defenseScore, gameRules, maybeRepel, type BattleWithEntries } from "./battles.js";
 
 /**
  * Городская стена (решение владельца 01.11: «город, которым владеет команда, может быть укреплён стеной»).
