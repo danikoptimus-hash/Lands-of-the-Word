@@ -1,7 +1,7 @@
 import { buildApp } from "./app.js";
 import { syncAllGames } from "./services/defaultDeeds.js";
 import { reshuffleStartedGamesOnce, repairBooklessDeedsAll } from "./services/teamMap.js";
-import { closeTrialsForAllPeaces } from "./services/peace.js";
+import { closeTrialsForAllPeaces, undoTermlessDoubling } from "./services/peace.js";
 import { backfillUserDays } from "./services/activity.js";
 import { closeAllStreams } from "./services/events.js";
 
@@ -28,6 +28,8 @@ await runTasks([
   ["дела без книги", repairBooklessDeedsAll],
   // Мир закрывает испытания (решение владельца 04.10): при каждом запуске закрываются идущие испытания между командами, у которых мир.
   ["испытания при мире", closeTrialsForAllPeaces],
+  // Разово (решение владельца 29.11): с идущих вызовов снимается защита ×2, полученная нарушением мира без срока или до конца игры.
+  ["×2 от мира без срока или до конца игры", undoTermlessDoubling],
 ]);
 try {
   await app.listen({ port: app.config.PORT, host: app.config.HOST });

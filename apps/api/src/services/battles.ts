@@ -11,6 +11,7 @@ import { expirePassages } from "../routes/diplomacy.js";
 import { onCityOwned, returnStaleTasks } from "./teamMap.js";
 import { layWallBeforeDeadline, wallOf } from "./wall.js";
 import { answerCap } from "./learned.js";
+import { peaceDoublesDefense } from "./peace.js";
 import { days, rulesOf, type Rules } from "./rules.js";
 import { dueSieges, resolveSiege } from "./siege.js";
 import { activeGameEnds, contestVoid, defeatOps, dueBeforeEnd } from "./defeat.js";
@@ -550,8 +551,12 @@ export async function warOptions(gameId: string, teamId: string, nodeKey: string
   else if (!book) reason = "Текст этой книги ещё не загружен: бросить вызов нельзя";
   else if (mine) reason = mine.status === "QUEUED" ? "Ваш вызов уже в очереди" : "Ваш вызов этому городу уже идёт";
   // Мир не запрещает вызов (решение владельца 22.10), но нарушает его: интерфейс предупреждает.
-  const peace = owner ? await prisma.peace.findFirst({ where: { gameId, status: "ACTIVE", OR: [{ fromId: teamId, toId: owner.teamId }, { fromId: owner.teamId, toId: teamId }], AND: [{ OR: [{ until: null }, { until: { gt: new Date() } }] }] }, select: { until: true } }) : null;
-  return { peace: peace ? { until: peace.until } : null, defenseLevel: node.defenseLevel, sumMode: node.sumMode, locked, lockedUntil: locked ? node.lockedUntil : null, maxed: node.maxReachedAt !== null, bookVerses: book?.total ?? null, penalty, minBid, maxBid, maxBidClosed, ownerMembers, attackDays: rules.attackDays, burnPenalty: rules.burnPenalty, cancelPenalty: CANCEL_PENALTY, canDeclare: reason === null, reason, owner: owner?.team ?? null };
+  const peace = owner ? await prisma.peace.findFirst({ where: { gameId, status: "ACTIVE", OR: [{ fromId: teamId, toId: owner.teamId }, { fromId: owner.teamId, toId: teamId }], AND: [{ OR: [{ until: null }, { until: { gt: new Date() } }] }] }, select: { until: true, days: true } }) : null;
+  // Чем кончится нарушение (как в вызове, routes/battles.ts): ×2 — только мир на срок в игре из двух команд
+  // (решение владельца 29.11: мир без срока или до конца игры защиту не удваивает); союзника можно звать при трёх командах и больше.
+  const alive = peace ? await prisma.team.count({ where: { gameId, NOT: { status: "defeated" } } }) : 0;
+  const peaceInfo = peace ? { until: peace.until, days: peace.days, defenseFactor: alive <= 2 && peaceDoublesDefense(peace.days) ? 2 : 1, allyCall: alive >= 3 } : null;
+  return { peace: peaceInfo, defenseLevel: node.defenseLevel, sumMode: node.sumMode, locked, lockedUntil: locked ? node.lockedUntil : null, maxed: node.maxReachedAt !== null, bookVerses: book?.total ?? null, penalty, minBid, maxBid, maxBidClosed, ownerMembers, attackDays: rules.attackDays, burnPenalty: rules.burnPenalty, cancelPenalty: CANCEL_PENALTY, canDeclare: reason === null, reason, owner: owner?.team ?? null };
 }
 
 void bookName;
