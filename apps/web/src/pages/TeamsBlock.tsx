@@ -128,13 +128,13 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
               <div className="name">{tm.name}
                 {/* Чипа «лидер» нет (решение владельца 04.11): место видно по номеру в списке. */}
                 {st?.status === "defeated" ? <Chip tone="bad">{t("выбыла")}</Chip> : null}
-                {!closed && <span className="team-menu" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <span className="team-menu" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <ActionMenu label={t("Ещё")} items={[
                 { label: t("Переименовать"), icon: "edit", onSelect: () => { setRenameError(null); setRenaming({ id: tm.id, name: tm.name }); } },
                 ...(status === "DRAFT" ? [{ label: t("Удалить команду"), icon: "trash", danger: true, onSelect: () => void remove(tm) }] : []),
                 ...(status === "ACTIVE" && tm.status !== "defeated" ? [{ label: t("Оштрафовать"), icon: "alert", danger: true, onSelect: () => void penalize(tm) }] : []),
               ]} />
-                </span>}
+                </span>
               </div>
               {/* Значки вместо слов (решение владельца 07.10): участники, города, дела; испытания — выиграли, устояли, потеряли.
                   Камни Каменоломни и блоки из груза здесь не показываются (решение владельца 07.11): они видны в Каменоломне и в проверке. */}
