@@ -6,6 +6,7 @@ import { publish } from "../services/events.js";
 import { defineView } from "../services/views.js";
 import { requireUser } from "../auth.js";
 import { err } from "../services/i18n.js";
+import { gameClosed } from "../services/gameOpen.js";
 import { isLeader, requireActiveMember, requireAdmin, requireMember } from "./teamMap.js";
 import { formatRange, loadBook, refToIndex, parseRef, verseText, type BibleBook } from "../services/bible.js";
 import { afterReject, approveAttack, ATTACK_MIN_RUN, CANCEL_PENALTY, cancelAttack, defenseNeed, defenseNeedReal, defenseScore, gameRules, hasRun, launchAttack, maybeRepel, minBidFor, startAttack, submitAttack, submitDefense, sumVerses, sweep, toRanges, userVerses, warOptions, type BattleWithEntries } from "../services/battles.js";
@@ -278,7 +279,7 @@ export async function battleRoutes(app: FastifyInstance): Promise<void> {
     // У хранителей have — зачтённое (× множитель мира, 29.11), как и need; factor — сам множитель (1 у претендентов).
     const have = b && side ? (side === "DEFENSE" ? defenseScore(b, false) : sumVerses(b.entries, side, false)) : null;
     const factor = b && side === "DEFENSE" ? Math.max(1, b.defenseFactor) : 1;
-    return { book: { code: book.code, name: BOOKS.find((x) => x.code === q.book)?.nameRu ?? q.book, verseCounts: book.verseCounts, total: book.total }, need: b ? (side === "ATTACK" ? b.bid : defenseNeed(b)) : null, have, factor, passage, canPlan: isLeader(m), members: rows, plan };
+    return { book: { code: book.code, name: BOOKS.find((x) => x.code === q.book)?.nameRu ?? q.book, verseCounts: book.verseCounts, total: book.total }, need: b ? (side === "ATTACK" ? b.bid : defenseNeed(b)) : null, have, factor, passage, canPlan: isLeader(m) && !(await gameClosed(id)), members: rows, plan };
   });
 
   /** План заучивания: капитан отмечает (или снимает отметку), кто из команды учит стих книги. Того, кто стих уже сдал, отметить нельзя. */

@@ -9,7 +9,6 @@ import { Icon } from "../components/Icon";
 import { Chip } from "../components/Chip";
 import { TeamAvatar } from "../components/TeamAvatar";
 import { UserAvatar } from "../components/UserAvatar";
-import { Back } from "../components/Back";
 import { Help } from "../components/Help";
 import { StatChip } from "../components/StatChip";
 import { useMediaQuery } from "../lib/media";
@@ -333,7 +332,7 @@ export function JournalAdmin({ gameId, version, active, onShowOnMap }: { gameId:
   const [reportId, setReportId] = useState<string | null>(null);
   return (
     <div className="card">
-      {reportId && <TaskReportSheet gameId={gameId} taskId={reportId} onClose={() => setReportId(null)} onShowOnMap={onShowOnMap ? (f) => { setReportId(null); onShowOnMap(f); } : undefined} />}
+      {reportId && <TaskReportSheet gameId={gameId} taskId={reportId} closed={!active} onClose={() => setReportId(null)} onShowOnMap={onShowOnMap ? (f) => { setReportId(null); onShowOnMap(f); } : undefined} />}
       <div className="card-head">
         <h2><span className="ico"><Icon name="scroll" /></span>{t("Журнал событий")}<Help>{t("Все события игры по порядку: дела, города, испытания, мир, визиты. Нажатие на запись о сдаче открывает отчёт.")}</Help></h2>
       </div>
@@ -356,13 +355,37 @@ export function JournalAdmin({ gameId, version, active, onShowOnMap }: { gameId:
   );
 }
 
+/**
+ * Куда ведёт «К игре» из книги сезона и летописи (решение владельца 03.12: «кнопка к игре ничего не открывает»): администратору —
+ * на страницу игры, участнику — на карту его команды (в завершённой игре она открывается только для просмотра). Роль берётся из
+ * состава игры: он отвечает и участнику, и администратору, в отличие от страницы администратора (там участнику — отказ).
+ */
+export function useGameHome(id: string): string | null {
+  const url = `/api/games/${id}/teams`;
+  // Пока роль неизвестна (ни в памяти, ни в ответе), ссылки нет: верная для администратора и для участника — разные.
+  const [admin, setAdmin] = useState<boolean | null>(() => ready<{ isAdmin: boolean }>(url)?.isAdmin ?? null);
+  useEffect(() => { let alive = true; apiReady<{ isAdmin: boolean }>(url, { join: true }).then((r) => { if (alive) setAdmin(r.isAdmin); }).catch(() => { if (alive) setAdmin((a) => a ?? false); }); return () => { alive = false; }; }, [url]);
+  return admin === null ? null : admin ? `/games/${id}` : `/games/${id}/team?karta=1`;
+}
+
+/**
+ * «К игре» книги сезона — настоящая кнопка (замечание владельца 03.12: «должна быть кнопка нормальная, крупная к игре»):
+ * залитая, со значком карты, не ниже зоны нажатия; внизу книги — во всю ширину. Пока роль не известна — неактивная,
+ * а не ссылка, которая могла бы привести не туда.
+ */
+function GameBack({ to, block = false }: { to: string | null; block?: boolean }) {
+  const cls = "btn" + (block ? " block" : "");
+  return to ? <Link to={to} className={cls}><Icon name="map" />{t("К игре")}</Link> : <span className={cls} aria-disabled="true"><Icon name="map" />{t("К игре")}</span>;
+}
+
 /** «Книга сезона»: страница для показа и печати. */
 export function SeasonBookPage() {
   const { id = "" } = useParams();
+  const home = useGameHome(id);
   const [book, setBook] = useState<SeasonBookDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api<SeasonBookDto>(`/api/games/${id}/season-book`).then(setBook).catch((e) => setError(e instanceof ApiError ? e.message : t("Ошибка сети"))); }, [id]);
-  if (error) return <div className="season-book"><Back to={`/games/${id}`} label={t("К игре")} /><p className="error">{error}</p></div>;
+  if (error) return <div className="season-book"><GameBack to={home} /><p className="error">{error}</p></div>;
   if (!book) return <div className="season-book"><LoadingState rows={4} /></div>;
   const winner = book.standings.find((s) => s.teamId === book.game.winnerTeamId);
   const kinds: JournalKind[] = ["trial_declared", "trial_defense", "trial_repelled", "trial_won", "trial_burnt", "siege_declared", "siege_won", "siege_repelled", "peace_made", "peace_broken", "peace_violated", "ally_joined", "city_captured", "ruins_taken", "visit_rejected", "visit_expired"];
@@ -371,7 +394,7 @@ export function SeasonBookPage() {
   return (
     <div className="season-book">
       <div className="no-print">
-        <Back to={`/games/${id}`} label={t("К игре")} />
+        <GameBack to={home} />
         <div className="page-head">
           <h1><span className="ico"><Icon name="book" /></span>{t("Книга сезона")}</h1>
           <button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />{t("Печать")}</button>
@@ -418,7 +441,7 @@ export function SeasonBookPage() {
           {chronicles.map((c) => <div key={c.id} className="book-chronicle"><div className="muted">{fmtDate(c.at, { time: false })}</div>{c.text.split("\n").map((l, i) => <p key={i}>{l}</p>)}</div>)}
         </section>
       )}
-      <p className="no-print mt-3"><Link to={`/games/${id}`}>{t("К игре")}</Link></p>
+      <div className="no-print actions"><GameBack to={home} block /></div>
     </div>
   );
 }

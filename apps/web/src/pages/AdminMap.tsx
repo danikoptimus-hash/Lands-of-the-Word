@@ -93,7 +93,7 @@ function rewindTeamMap(map: MyMapDto, team: TeamProgress, teams: TeamProgress[],
   };
 }
 
-export function AdminMap({ gameId, hexes, nodes, edges, progress, cities, battles, version, onReview, fullscreen = false, timeZone, storms, at = null, focus = null, victory = null }: { /** Победа над последней столицей (решение владельца 26.11): салют по всей карте, пока идёт празднование; в режиме истории его нет. */ victory?: VictoryDto | null; /** Расписание штормов (решение владельца 24.10): администратору буря показывается картинкой, без запретов. */ storms?: StormSlot[]; /** «Посмотреть на карте»: при смене nonce карта администратора центрируется на стороне и подсвечивает её. */ focus?: MapFocus | null; /** Момент ползунка истории: карта «глазами команды» урезается к нему. */ at?: Date | null; /** Часовой пояс игры: по нему карта администратора красится по времени суток, как у команд. */ timeZone?: string; /** Во весь экран (страница игры): карта заполняет контейнер, переключатель «чьими глазами» и легенда — поверх. */ fullscreen?: boolean; gameId: string; hexes: MapHexDto[]; nodes: MapNodeDto[]; edges: MapEdgeDto[]; progress: TeamProgress[] | null; cities: CityProgress[] | null; battles: BattleProgress[] | null; version: number; onReview?: () => void }) {
+export function AdminMap({ gameId, hexes, nodes, edges, progress, cities, battles, version, onReview, closed = false, fullscreen = false, timeZone, storms, at = null, focus = null, victory = null }: { /** Победа над последней столицей (решение владельца 26.11): салют по всей карте, пока идёт празднование; в режиме истории его нет. */ victory?: VictoryDto | null; /** Расписание штормов (решение владельца 24.10): администратору буря показывается картинкой, без запретов. */ storms?: StormSlot[]; /** «Посмотреть на карте»: при смене nonce карта администратора центрируется на стороне и подсвечивает её. */ focus?: MapFocus | null; /** Момент ползунка истории: карта «глазами команды» урезается к нему. */ at?: Date | null; /** Часовой пояс игры: по нему карта администратора красится по времени суток, как у команд. */ timeZone?: string; /** Во весь экран (страница игры): карта заполняет контейнер, переключатель «чьими глазами» и легенда — поверх. */ fullscreen?: boolean; gameId: string; hexes: MapHexDto[]; nodes: MapNodeDto[]; edges: MapEdgeDto[]; progress: TeamProgress[] | null; cities: CityProgress[] | null; battles: BattleProgress[] | null; version: number; onReview?: () => void; /** Игра завершена (решение владельца 03.12): листы карты только показывают — «Принять после пересмотра», переход в «Проверку» и правки дел Каменоломни скрыты. */ closed?: boolean }) {
   const size = HEX_SIZE;
   const { notify } = useUi();
   const hexKey = hexes.map((h) => `${h.q},${h.r}`).join(";");
@@ -402,7 +402,7 @@ export function AdminMap({ gameId, hexes, nodes, edges, progress, cities, battle
               : !teamView?.map ? <div className="map-state"><LoadingState /></div>
               : <TeamMap map={viewMap ?? teamView.map} teamIndex={teamView.map.teamIndex} selectedTaskId={teamTaskId} onSelect={(tid) => { setTeamTaskId(tid); if (tid) setSelected(null); }} onSelectCity={(key) => { const n = nodeByKey.get(key); if (n) { setSelected(n); setTeamTaskId(null); } }} storm={stormPic} onSelectWreck={(wid) => setWreckCard(wid)}
                   onMarkTap={(mk) => notify((mk.note ? t("Метка «{note}»", { note: mk.note }) : t("Метка")) + (mk.by?.name ? ` · ${mk.by.name}` : "") + (mk.createdAt ? ` · ${fmtDate(mk.createdAt)}` : ""), "info")} />}
-            {teamView?.map && teamTaskId && wrapEl && (() => { const task = teamView.map!.tasks.find((tk) => tk.id === teamTaskId); return task ? <TeamTaskSheet gameId={gameId} task={task} members={teamView.map!.members ?? []} container={wrapEl} onClose={() => setTeamTaskId(null)} onReview={onReview} /> : null; })()}
+            {teamView?.map && teamTaskId && wrapEl && (() => { const task = teamView.map!.tasks.find((tk) => tk.id === teamTaskId); return task ? <TeamTaskSheet gameId={gameId} task={task} members={teamView.map!.members ?? []} container={wrapEl} onClose={() => setTeamTaskId(null)} onReview={onReview} closed={closed} /> : null; })()}
           </div>
         ) : (<>
         <div ref={vp.ref} {...vp.handlers} onClick={onHostClick} onPointerMove={onHostPointerMove} className="mapwrap" style={{ background: css(dt.light.bg) }}>
@@ -460,8 +460,8 @@ export function AdminMap({ gameId, hexes, nodes, edges, progress, cities, battle
         {viewedTeam && fullscreen && <div className="view-as-name" aria-live="polite"><TeamAvatar name={viewedTeam.name} color={viewedTeam.color} avatarId={viewedTeam.avatarId} size="sm" teamId={viewedTeam.id} />{t("Глазами команды «{name}»", { name: viewedTeam.name })}</div>}
         {viewedTeam && !fullscreen && <p className="hint view-as-hint">{t("Карта глазами команды «{name}»: туман, стороны и метки как у неё. Нажмите свиток или город, чтобы увидеть дело или ход занятия города.", { name: viewedTeam.name })}</p>}
         {edgeSel && wrapEl && !reportId && <EdgeTasksSheet gameId={gameId} aKey={edgeSel.aKey} bKey={edgeSel.bKey} container={wrapEl} onClose={() => setEdgeSel(null)} onOpenTask={setReportId} />}
-        {reportId && wrapEl && <TaskReportSheet gameId={gameId} taskId={reportId} container={wrapEl} onClose={() => { setReportId(null); setEdgeSel(null); }} onReview={onReview} />}
-        {quarryOpen && wrapEl && <AdminQuarrySheet gameId={gameId} container={wrapEl} onClose={() => setQuarryOpen(false)} onReview={() => { setQuarryOpen(false); onReview?.(); }} />}
+        {reportId && wrapEl && <TaskReportSheet gameId={gameId} taskId={reportId} container={wrapEl} onClose={() => { setReportId(null); setEdgeSel(null); }} onReview={onReview} closed={closed} />}
+        {quarryOpen && wrapEl && <AdminQuarrySheet gameId={gameId} container={wrapEl} onClose={() => setQuarryOpen(false)} onReview={() => { setQuarryOpen(false); onReview?.(); }} closed={closed} />}
         {wreckCard && wrapEl && (() => {
           const w = wrecks.find((x) => x.id === wreckCard);
           if (!w) return null;
@@ -493,7 +493,7 @@ export function AdminMap({ gameId, hexes, nodes, edges, progress, cities, battle
 
 /** Панель города: ключ и шифр, состояние команд, задания с ответами (аккордеон), тестовые действия (свёрнуты). */
 /** Дело на стороне «глазами команды»: что за дело, статус, кто взял, что сдано. Проверка — во вкладке «Проверка»; возвращённое принимается здесь же (13.10). */
-function TeamTaskSheet({ gameId, task, members, container, onClose, onReview }: { gameId: string; task: EdgeTaskDto; members: Array<{ id: string; nickname: string; displayName: string | null }>; container: HTMLElement; onClose: () => void; onReview?: () => void }) {
+function TeamTaskSheet({ gameId, task, members, container, onClose, onReview, closed = false }: { closed?: boolean; gameId: string; task: EdgeTaskDto; members: Array<{ id: string; nickname: string; displayName: string | null }>; container: HTMLElement; onClose: () => void; onReview?: () => void }) {
   const st = deedStatus(task.status);
   const taker = task.takenById ? members.find((m) => m.id === task.takenById) : null;
   const takerName = taker ? taker.displayName ?? taker.nickname : task.takenById ? t("участник") : "";
@@ -509,7 +509,7 @@ function TeamTaskSheet({ gameId, task, members, container, onClose, onReview }: 
       {task.links.length > 0 && <div className="proof-links"><LinkList links={task.links} kind={linkKind(task.deed.proofType)} /></div>}
       {task.note && <p className="mt-2 report-text">{task.note}</p>}
       {task.status === "REJECTED" && task.adminComment && <div className="note bad"><Icon name="alert" /><span>{t("Возвращено с комментарием: «{comment}»", { comment: task.adminComment })}</span></div>}
-      {task.status === "REJECTED" && <ReconsiderButton gameId={gameId} taskId={task.id} onDone={onClose} />}
+      {!closed && task.status === "REJECTED" && <ReconsiderButton gameId={gameId} taskId={task.id} onDone={onClose} />}
       {task.status === "SUBMITTED" && onReview && <div className="actions"><button type="button" className="secondary" onClick={() => { onClose(); onReview(); }}><Icon name="check" />{t("Открыть в Проверке")}</button></div>}
     </Sheet>
   );

@@ -911,4 +911,6 @@ export const PLAYER: Record<string, string> = {
   "Корабль затонул, не дождавшись помощи: срочное задание «{deed}» закрыто": "The ship sank without help: urgent task “{deed}” is closed",
   "{user} положил(а) в стену города {book} блок из груза корабля. Толщина стены — {n} стихов": "{user} laid a block from the ship’s cargo into the wall of {book}. Wall thickness — {n} verses",
   "тёсаных камней: {n}": "hewn stones: {n}", "блоков для стен: {n}": "wall blocks: {n}",
+  "К итогам": "Back to results",
+  "Игра завершена — карта только для просмотра": "Game over — the map is view-only",
 };

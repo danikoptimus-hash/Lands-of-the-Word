@@ -5,6 +5,7 @@ import { assertAwake } from "../services/daytime.js";
 import { publish } from "../services/events.js";
 import { requireUser } from "../auth.js";
 import { err, fmtDay, msg, toLocale } from "../services/i18n.js";
+import { FINISHED_MESSAGE, gameClosed } from "../services/gameOpen.js";
 import { days } from "../services/rules.js";
 import { isLeader, requireActiveMember, requireAdmin, requireMember } from "./teamMap.js";
 import { learnedVerses } from "./battles.js";
@@ -111,14 +112,16 @@ export async function wallRoutes(app: FastifyInstance): Promise<void> {
     const live = rows.filter((r) => (r.cargo || r.holderId || inTeam.has(r.userId)) && r.status !== "REJECTED" && !r.repairOfId);
     const wall = await wallOf(m.team.id, nodeKey);
     const teamRow = await prisma.team.findUniqueOrThrow({ where: { id: m.team.id }, select: { cargoBlocks: true } });
-    const why = defense ? "Идёт ответ хранителей: стена строится в мирное время" : bricks.every((b) => b.state !== "free" && b.state !== "cracked") ? "Все блоки книги вы уже сдали" : null;
+    // Признаки «можно сделать» в завершённой игре ложные (решение владельца 03.12, services/gameOpen.ts): иначе на экране кнопки, которые отвечают отказом.
+    const closed = await gameClosed(id);
+    const why = closed ? FINISHED_MESSAGE : defense ? "Идёт ответ хранителей: стена строится в мирное время" : bricks.every((b) => b.state !== "free" && b.state !== "cracked") ? "Все блоки книги вы уже сдали" : null;
     return {
       mine: true, bookCode: city.bookCode, blockVerses: n, total, verses: wall.verses, blockCount: wall.blocks, pending: wall.pending,
       // Груз разбитого корабля (04.11): сколько блоков у команды и может ли этот участник положить блок (капитан, заместитель, летописец).
-      cargoBlocks: teamRow.cargoBlocks, canCargo: teamRow.cargoBlocks > 0 && !defense && (isLeader(m) || m.gameRole === "CHRONICLER"),
-      canPlan: isLeader(m), members: members.map((x) => ({ userId: x.userId, name: names.get(x.userId) ?? "?", role: x.role })),
+      cargoBlocks: teamRow.cargoBlocks, canCargo: teamRow.cargoBlocks > 0 && !defense && !closed && (isLeader(m) || m.gameRole === "CHRONICLER"),
+      canPlan: isLeader(m) && !closed, members: members.map((x) => ({ userId: x.userId, name: names.get(x.userId) ?? "?", role: x.role })),
       // Сдача за хранителя (решение владельца 05.11): капитан, заместитель или летописец.
-      me: userId, canSubmitFor: isLeader(m) || m.gameRole === "CHRONICLER",
+      me: userId, canSubmitFor: (isLeader(m) || m.gameRole === "CHRONICLER") && !closed,
       canBuild: !why, why: why ? err(request, why) : null,
       bricks,
       blocks: live.map((r) => ({ id: r.id, k: r.cargo ? -1 : Math.floor(r.startIdx / n), ref: r.cargo ? "груз корабля" : brickRef(book, r.startIdx, r.endIdx), cargo: r.cargo, verses: r.endIdx - r.startIdx + 1, weight: r.weight, userId: r.userId, nickname: r.holderId ? "" : names.get(r.userId) ?? "?", gifted: r.holderId !== null, status: r.status, used: r.usedAt !== null, usedAt: r.usedAt, missing: r.missing, repairPending: repairPending.has(r.id), adminComment: r.adminComment, links: r.links, createdAt: r.createdAt, mine: r.userId === userId })),

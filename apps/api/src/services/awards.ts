@@ -261,7 +261,9 @@ export function computeAwards(data: {
 /** Выгрузка истории игры и сохранение новых наград. Возвращает число добавленных строк. */
 export async function recomputeAwards(gameId: string): Promise<number> {
   const game = await prisma.game.findUnique({ where: { id: gameId }, select: { settings: true, status: true } });
-  if (!game) return 0;
+  // Только идущая партия (решение владельца 03.12: в завершённой игре ничего не меняется и игрокам не уходят известия): награды
+  // за сделанное до конца выдаёт finishGame последним пересчётом, отложенный пересчёт после конца ничего не пишет.
+  if (!game || game.status !== "ACTIVE") return 0;
   const tz = rulesOf(game.settings).timeZone;
   const [teams, tasks, works, journal, nodes, nodeStates, cityStates, battles, entryRows, wall, passages, peeks] = await Promise.all([
     prisma.team.findMany({ where: { gameId }, select: { id: true, members: { select: { userId: true } } } }),

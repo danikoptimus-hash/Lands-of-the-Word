@@ -15,6 +15,7 @@ import { notifyAdmins, notifyTeam } from "../services/notify.js";
 import { wallOf } from "../services/wall.js";
 import type { CityContent } from "../services/cities.js";
 import { err, msg } from "../services/i18n.js";
+import { gameClosed } from "../services/gameOpen.js";
 import { journal, nick } from "../services/journal.js";
 import { taskEvent } from "../services/behavior.js";
 import { expireVisits, openVisit, visitView } from "../services/visits.js";
@@ -148,7 +149,7 @@ export async function cityRoutes(app: FastifyInstance): Promise<void> {
     } else if (ownerState) {
       const sc = await prisma.teamWallScout.findUnique({ where: { teamId_nodeKey: { teamId: m.team.id, nodeKey } } });
       const nextAt = m.wallScoutedAt ? new Date(m.wallScoutedAt.getTime() + days(rules.roleCooldownDays)) : null;
-      wall = { scouted: Boolean(sc), ...(sc ? { exists: sc.hasWall, scoutedAt: sc.scoutedAt } : {}), canScout: m.gameRole === "SCOUT", nextScoutAt: nextAt && nextAt.getTime() > Date.now() ? nextAt : null };
+      wall = { scouted: Boolean(sc), ...(sc ? { exists: sc.hasWall, scoutedAt: sc.scoutedAt } : {}), canScout: m.gameRole === "SCOUT" && !(await gameClosed(id)), nextScoutAt: nextAt && nextAt.getTime() > Date.now() ? nextAt : null };
     }
     return {
       daytime,
