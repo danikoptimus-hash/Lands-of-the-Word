@@ -38,6 +38,8 @@ export const OPEN_AFTER_FINISH: ReadonlySet<string> = new Set([
 const OPEN_TTL_MS = 60_000, MAX_OPEN = 500;
 const closedGames = new Set<string>();
 const openGames = new Map<string, number>();
+/** Сколько раз статус читался из базы (для теста: на каждое действие чтения быть не должно). */
+export const statusReads = { n: 0 };
 
 /** Партия закрыта: отметить сразу, без ожидания памяти (finishGame, удаление завершённой игры). */
 export function markGameClosed(gameId: string): void {
@@ -50,6 +52,7 @@ export async function gameClosed(gameId: string): Promise<boolean> {
   if (closedGames.has(gameId)) return true;
   const at = openGames.get(gameId);
   if (at !== undefined && Date.now() - at < OPEN_TTL_MS) return false;
+  statusReads.n++;
   const g = await prisma.game.findUnique({ where: { id: gameId }, select: { status: true, deletedAt: true } });
   if (!g) { openGames.delete(gameId); return false; }
   if (closedGames.has(gameId)) return true; // закрыли, пока шло чтение

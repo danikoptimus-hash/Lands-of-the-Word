@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { prisma } from "./db.js";
 import { expirePeaces } from "./services/peace.js";
+import { gameClosed, statusReads } from "./services/gameOpen.js";
 import { expireVisits } from "./services/visits.js";
 import { cleanupFixtures, readyForStart, registerVerified, setGamePhase } from "./testAuth.js";
 
@@ -115,9 +116,20 @@ describe("завершённая игра закрыта для изменени
     ids.battle = battle.id;
     ids.entry = (await prisma.battleEntry.create({ data: { battleId: battle.id, side: "ATTACK", teamId: team1, userId: cap1Id, startIdx: 0, endIdx: 4 } })).id;
 
+    // Проверка не ходит в базу на каждое действие (владелец 03.12: игра тормозит): статус идущей партии — из памяти.
+    expect(await gameClosed(gameId)).toBe(false);
+    const reads = statusReads.n;
+    expect((await req("PUT", `/api/games/${gameId}/deeds/${deedId}`, ck.admin, { title: "Дело в идущей партии (ещё правка)" })).statusCode).toBe(200);
+    expect(await gameClosed(gameId)).toBe(false);
+    expect(statusReads.n).toBe(reads);
+
     const fin = await post(`/api/games/${gameId}/finish`, ck.admin);
     expect(fin.statusCode, fin.body).toBe(200);
     expect((await prisma.game.findUniqueOrThrow({ where: { id: gameId } })).status).toBe("FINISHED");
+    // Конец игры отмечен в памяти сразу: окна, в котором проверка ещё считает партию идущей, нет.
+    const readsAfter = statusReads.n;
+    expect(await gameClosed(gameId)).toBe(true);
+    expect(statusReads.n).toBe(readsAfter);
   }, 60_000);
 
   it("каждое изменение администратора, администратора платформы и участников — 409 finished, база не меняется", async () => {
@@ -181,11 +193,14 @@ describe("завершённая игра закрыта для изменени
     expect((await get(`/api/games/${gameId}/submissions`, ck.admin)).statusCode).toBe(200);
   });
 
-  it("открыто и после конца: список администраторов, переименование команды (решение 22.09), отметка «прочитано»", async () => {
+  it("открыто и после конца: список администраторов, переименование команды (решение 22.09), отметка «прочитано», поддержка", async () => {
     expect((await post(`/api/games/${gameId}/admin-invites`, ck.admin)).statusCode).toBe(201);
     const renamed = await req("PATCH", `/api/games/${gameId}/teams/${team1}`, ck.admin, { name: "Ковчег-победитель" });
     expect(renamed.statusCode, renamed.body).toBe(200);
     expect((await post(`/api/games/${gameId}/attention/seen`, ck.cap1, { kind: "arrival", refId: "x1" })).statusCode).toBe(200);
+    // Обращение в поддержку — письмо платформе (ответ главной сессии 03.12).
+    const support = await post(`/api/games/${gameId}/support`, ck.cap1, { message: "Вопрос после конца игры" });
+    expect(support.statusCode, support.body).toBe(201);
   });
 
   it("признаки «можно сделать» в ответах чтения ложные: кнопок, которые ответят отказом, на экране нет", async () => {
