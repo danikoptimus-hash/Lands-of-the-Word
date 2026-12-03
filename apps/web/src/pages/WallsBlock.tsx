@@ -7,23 +7,25 @@ import { Icon } from "../components/Icon";
 import { Chip } from "../components/Chip";
 import { TeamAvatar } from "../components/TeamAvatar";
 import { Tabs } from "../components/Tabs";
-import { LinkList, ReturnBox, ReviewCard, useAutoRefresh } from "./SubmissionsBlock";
+import { LinkList, ReturnBox, ReviewCard, useAutoRefresh, useLocalFix } from "./SubmissionsBlock";
 
 const verses = (n: number) => plural(n, ["стих", "стиха", "стихов"]);
 
 /** Проверка блоков городской стены (решение владельца 01.11): кто, какой город, отрывок, видео; «Принять» / «Вернуть». */
-export function WallsBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: () => void }) {
+export function WallsBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: (left?: number) => void }) {
   const { notify } = useUi();
   const [rows, setRows] = useState<AdminWallBlockDto[] | null>(() => ready<{ blocks: AdminWallBlockDto[] }>(`/api/games/${gameId}/walls`)?.blocks ?? null);
   const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<"pending" | "done">("pending");
   const [returning, setReturning] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const load = useCallback(() => apiReady<{ blocks: AdminWallBlockDto[] }>(`/api/games/${gameId}/walls`).then((r) => { setRows(r.blocks); setLoadError(false); }).catch(() => setLoadError(true)), [gameId]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/walls`;
+  const fix = useLocalFix<AdminWallBlockDto>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return apiReady<{ blocks: AdminWallBlockDto[] }>(listUrl, { share: true }).then((r) => { setRows(fix.apply(r.blocks, since)); setLoadError(false); }).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
   async function decide(id: string, approve: boolean, comment = "") {
     setBusyId(id);
-    try { await api(`/api/games/${gameId}/walls/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); notify(approve ? t("Блок принят: стена выросла") : t("Блок возвращён")); setReturning(null); await load(); onDecided(); }
+    try { await api(`/api/games/${gameId}/walls/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); fix.add((rs) => rs.map((r) => (r.id === id && r.status === "SUBMITTED" ? { ...r, status: approve ? "APPROVED" : "REJECTED", adminComment: approve ? r.adminComment : comment } : r)), listUrl, "blocks"); notify(approve ? t("Блок принят: стена выросла") : t("Блок возвращён")); setReturning(null); onDecided(1); }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }

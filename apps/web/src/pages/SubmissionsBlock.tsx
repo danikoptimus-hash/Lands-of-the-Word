@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, apiReady, ready, PROOF_LABEL, type EdgeTaskDto } from "../lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { api, ApiError, apiReady, patchReady, ready, PROOF_LABEL, type EdgeTaskDto } from "../lib/api";
+import { streamAlive } from "../lib/useGameEvents";
 import { useUi } from "../lib/ui";
 import { t } from "../lib/i18n";
 import { fmtDate } from "../lib/format";
@@ -16,17 +17,47 @@ function metaParts(parts: Array<ReactNode | null | false | undefined>): ReactNod
   return parts.filter(Boolean).map((x, i) => <span key={i}>{i > 0 ? "· " : ""}{x}</span>);
 }
 
-/** Одинаковое обновление для всех блоков «Проверки»: при событиях (version), по фокусу окна и раз в 15 секунд. */
-export function useAutoRefresh(load: () => Promise<unknown>, version: number): void {
+/**
+ * Одинаковое обновление для всех блоков «Проверки»: при событиях (version), по фокусу окна и раз в 15 секунд — последнее
+ * только пока канал событий игры не жив (с живым каналом перемены приходят сами, а опрос каждые 15 секунд давал второй
+ * такой же запрос рядом с перечитыванием по событию — жалоба владельца 03.12).
+ */
+export function useAutoRefresh(load: () => Promise<unknown>, version: number, gameId?: string): void {
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 15000);
+    const timer = setInterval(() => { if (!gameId || !streamAlive(gameId)) void load(); }, 15000);
     const onFocus = () => { if (document.visibilityState === "visible") void load(); };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
-  }, [load, version]);
+  }, [load, version, gameId]);
 }
+
+/**
+ * Решённое уходит из перечня сразу после ответа сервера на «Принять» или «Вернуть» (жалоба владельца 03.12: «секунды 2, 3,
+ * 4 приходится ждать, пока дело примется и уйдёт из перечня»): раньше экран сначала перечитывал весь список. Свежий список
+ * приходит следом, в фоне. Правка помнится минуту: список, запрошенный до решения, а пришедший после, решённое не вернёт.
+ * `url` — адрес списка: та же правка ложится и на готовый ответ в памяти, чтобы раздел, открытый снова, её не потерял.
+ */
+export function useLocalFix<T>(setRows: Dispatch<SetStateAction<T[] | null>>) {
+  const fixes = useRef<Array<{ at: number; fn: (rows: T[]) => T[] }>>([]);
+  return useMemo(() => ({
+    /** Отметка начала чтения списка: к его ответу применяются правки, сделанные позже. */
+    mark: () => performance.now(),
+    apply: (rows: T[], since: number): T[] => {
+      const old = performance.now() - 60_000;
+      fixes.current = fixes.current.filter((f) => f.at > old);
+      return fixes.current.reduce((r, f) => (f.at > since ? f.fn(r) : r), rows);
+    },
+    add: <K extends string>(fn: (rows: T[]) => T[], url?: string, key?: K) => {
+      fixes.current.push({ at: performance.now(), fn });
+      setRows((r) => (r ? fn(r) : r));
+      if (url && key) patchReady<Record<K, T[]>>(url, (v) => (Array.isArray(v?.[key]) ? { ...v, [key]: fn(v[key]) } : v));
+    },
+  }), [setRows]);
+}
+/** Без решённой строки: так её убирают «Принять» и «Вернуть». */
+export const without = <T extends { id: string }>(ids: string | Set<string>) => (rows: T[]): T[] => rows.filter((r) => (typeof ids === "string" ? r.id !== ids : !ids.has(r.id)));
 
 /** Карточка блока «Проверки»: «Название · N». Пустой блок схлопывается до одной строки заголовка. */
 export function ReviewCard({ icon, title, count, loading, error, onRetry, children, aside }: { icon: string; title: string; count: number; loading: boolean; error: boolean; onRetry: () => void; children: ReactNode; aside?: ReactNode }) {
@@ -58,7 +89,7 @@ export function ReturnBox({ placeholder, okLabel, onOk, onCancel, busy }: { plac
 }
 
 /** Очередь сдач дел. */
-export function SubmissionsBlock({ gameId, version = 0, onDecided, onShowOnMap }: { gameId: string; version?: number; onDecided: () => void; /** «Посмотреть на карте» у сдачи (просьба владельца 10.10): карта центрируется на стороне дела. */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
+export function SubmissionsBlock({ gameId, version = 0, onDecided, onShowOnMap }: { gameId: string; version?: number; /** Решение принято: `left` — сколько сдач ушло из очереди на проверку. */ onDecided: (left?: number) => void; /** «Посмотреть на карте» у сдачи (просьба владельца 10.10): карта центрируется на стороне дела. */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
   const { notify } = useUi();
   const [rows, setRows] = useState<Row[] | null>(() => ready<{ tasks: Row[] }>(`/api/games/${gameId}/submissions`)?.tasks ?? null);
   const [loadError, setLoadError] = useState(false);
@@ -76,12 +107,18 @@ export function SubmissionsBlock({ gameId, version = 0, onDecided, onShowOnMap }
   const toggleDesc = (id: string) => setDescOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   /** Возвращённые дела (решение владельца 05.10): возвращённое по ошибке можно найти здесь и принять после пересмотра. */
   const [returned, setReturned] = useState(false);
-  const load = useCallback(() => apiReady<{ tasks: Row[] }>(`/api/games/${gameId}/submissions${returned ? "?status=REJECTED" : ""}`).then((r) => { setRows(r.tasks); setLoadError(false); }).catch(() => setLoadError(true)), [gameId, returned]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/submissions${returned ? "?status=REJECTED" : ""}`;
+  const fix = useLocalFix<Row>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return apiReady<{ tasks: Row[] }>(listUrl, { share: true }).then((r) => { setRows(fix.apply(r.tasks, since)); setLoadError(false); }).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
 
   async function decide(id: string, approve: boolean, comment = "") {
     setBusyId(id);
-    try { await api(`/api/games/${gameId}/edge-tasks/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); notify(approve ? (returned ? t("Сдача принята после пересмотра") : t("Сдача принята")) : t("Сдача возвращена")); setReturning(null); await load(); onDecided(); }
+    try {
+      await api(`/api/games/${gameId}/edge-tasks/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) });
+      fix.add(without<Row>(id), listUrl, "tasks"); setPicked((p) => { if (!p.has(id)) return p; const n = new Set(p); n.delete(id); return n; });
+      notify(approve ? (returned ? t("Сдача принята после пересмотра") : t("Сдача принята")) : t("Сдача возвращена")); setReturning(null); onDecided(returned ? 0 : 1);
+    }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
@@ -91,7 +128,8 @@ export function SubmissionsBlock({ gameId, version = 0, onDecided, onShowOnMap }
     try {
       const r = await api<{ done: number; skipped: number }>(`/api/games/${gameId}/edge-tasks/decide-batch`, { method: "POST", body: JSON.stringify({ ids: [...picked], approve: true }) });
       notify(t("Принято сдач: {n}", { n: r.done }) + (r.skipped ? ` · ${t("уже рассмотрено: {n}", { n: r.skipped })}` : ""));
-      setPicked(new Set()); await load(); onDecided();
+      // Пропущенные сервер уже не считает ждущими (их рассмотрели раньше) — из перечня уходят все выбранные.
+      fix.add(without<Row>(new Set(picked)), listUrl, "tasks"); setPicked(new Set()); onDecided(picked.size);
     } catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
@@ -146,17 +184,19 @@ export function SubmissionsBlock({ gameId, version = 0, onDecided, onShowOnMap }
 
 /** Общие дела Каменоломни (решение владельца 04.10): фото всей команды; принято — команде камни по делу. */
 interface QuarryRow { id: string; team: { id: string; name: string; color: string; avatarId?: string | null; stones: number }; deed: { title: string; description: string; stones: number; quorumPct: number | null }; stones: number; by: string; participants: string[]; teamSize: number; links: string[]; note: string; submittedAt: string }
-export function QuarryBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: () => void }) {
+export function QuarryBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: (left?: number) => void }) {
   const { notify } = useUi();
   const [rows, setRows] = useState<QuarryRow[] | null>(() => ready<{ works: QuarryRow[] }>(`/api/games/${gameId}/quarry/submissions`)?.works ?? null);
   const [loadError, setLoadError] = useState(false);
   const [returning, setReturning] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const load = useCallback(() => apiReady<{ works: QuarryRow[] }>(`/api/games/${gameId}/quarry/submissions`).then((r) => { setRows(r.works); setLoadError(false); }).catch(() => setLoadError(true)), [gameId]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/quarry/submissions`;
+  const fix = useLocalFix<QuarryRow>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return apiReady<{ works: QuarryRow[] }>(listUrl, { share: true }).then((r) => { setRows(fix.apply(r.works, since)); setLoadError(false); }).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
   async function decide(id: string, approve: boolean, comment = "") {
     setBusyId(id);
-    try { await api(`/api/games/${gameId}/quarry/works/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); notify(approve ? t("Принято: команде начислены камни") : t("Сдача возвращена")); setReturning(null); await load(); onDecided(); }
+    try { await api(`/api/games/${gameId}/quarry/works/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); fix.add(without<QuarryRow>(id), listUrl, "works"); notify(approve ? t("Принято: команде начислены камни") : t("Сдача возвращена")); setReturning(null); onDecided(1); }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
@@ -194,7 +234,7 @@ export function QuarryBlock({ gameId, version = 0, onDecided }: { gameId: string
  * блоки для стен), после решения видно, что выпало; возвращено — с комментарием, команда может сдать снова.
  */
 interface WreckRow { id: string; wreckId: string; team: { id: string; name: string; color: string; avatarId?: string | null; stones: number; cargoBlocks: number }; title: string; description: string; proofType: EdgeTaskDto["deed"]["proofType"]; by: string; participants: string[]; links: string[]; note: string; status: "SUBMITTED" | "APPROVED" | "REJECTED"; submittedAt: string; decidedAt: string | null; /** Кто принял или вернул (07.11). */ decidedBy?: string; adminComment: string; cargo: "STONES" | "BLOCKS" | null; amount: number | null; sunk: boolean }
-export function WrecksBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: () => void }) {
+export function WrecksBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: (left?: number) => void }) {
   const { notify } = useUi();
   const [rows, setRows] = useState<WreckRow[] | null>(() => ready<{ works: WreckRow[] }>(`/api/games/${gameId}/wrecks/submissions`)?.works ?? null);
   const [done, setDone] = useState<WreckRow[]>([]);
@@ -202,17 +242,20 @@ export function WrecksBlock({ gameId, version = 0, onDecided }: { gameId: string
   const [returning, setReturning] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [descOpen, setDescOpen] = useState<Set<string>>(new Set());
-  const load = useCallback(() => Promise.all([
-    apiReady<{ works: WreckRow[] }>(`/api/games/${gameId}/wrecks/submissions`).then((r) => setRows(r.works)),
-    api<{ works: WreckRow[] }>(`/api/games/${gameId}/wrecks/submissions?status=DECIDED`).then((r) => setDone(r.works.slice(0, 6))).catch(() => {}),
-  ]).then(() => setLoadError(false)).catch(() => setLoadError(true)), [gameId]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/wrecks/submissions`;
+  const fix = useLocalFix<WreckRow>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return Promise.all([
+    apiReady<{ works: WreckRow[] }>(listUrl, { share: true }).then((r) => setRows(fix.apply(r.works, since))),
+    apiReady<{ works: WreckRow[] }>(`${listUrl}?status=DECIDED`, { share: true }).then((r) => setDone(r.works.slice(0, 6))).catch(() => {}),
+  ]).then(() => setLoadError(false)).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
   async function decide(id: string, approve: boolean, comment = "") {
     setBusyId(id);
     try {
       const r = await api<{ cargo?: "STONES" | "BLOCKS"; amount?: number }>(`/api/games/${gameId}/wrecks/works/${id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) });
+      fix.add(without<WreckRow>(id), listUrl, "works");
       notify(approve ? (r.cargo === "STONES" ? t("Принято: выпали тёсаные камни — {n}", { n: r.amount ?? 0 }) : t("Принято: выпали блоки для стен — {n}", { n: r.amount ?? 0 })) : t("Сдача возвращена"));
-      setReturning(null); await load(); onDecided();
+      setReturning(null); onDecided(1);
     } catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
