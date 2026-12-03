@@ -40,7 +40,7 @@ function withBook(text: string) {
  * «Разбитый корабль» — дела срочных заданий с короткой формой (название, описание, направление, что сдать, груз, срок).
  * Дела Каменоломни — отдельный блок в листе Каменоломни (`mode="quarry"`).
  */
-export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onShowOnMap }: { gameId: string; version?: number; onChange?: () => void; mode?: "roads" | "quarry"; /** «Посмотреть на карте» у стороны человека из списка (просьба владельца 21.10). */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
+export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onShowOnMap, closed = false }: { /** Игра завершена (решение владельца 03.12): список дел только читается — нового дела, правки, дублирования, включения и удаления нет. Сервер отвечает на них отказом «Игра завершена: изменения закрыты». */ closed?: boolean; gameId: string; version?: number; onChange?: () => void; mode?: "roads" | "quarry"; /** «Посмотреть на карте» у стороны человека из списка (просьба владельца 21.10). */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
   type DeedsResp = { deeds: DeedDto[]; directions: string[]; recommendedMin: number };
   const first = ready<DeedsResp>(`/api/games/${gameId}/deeds`);
   const [deeds, setDeeds] = useState<DeedDto[] | null>(first?.deeds ?? null);
@@ -126,11 +126,11 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
       <div className="card-head">
         <h2><span className="ico"><Icon name={inQuarry ? "stone" : "scroll"} /></span>{inQuarry ? t("Дела Каменоломни") : t("Дела")} {shown && <span className="count">{shown.length}</span>}</h2>
         <div className="row">
-          {deeds && deeds.length > 0 && !inWreck && <ActionMenu label={t("Стандартный набор")} items={[
+          {!closed && deeds && deeds.length > 0 && !inWreck && <ActionMenu label={t("Стандартный набор")} items={[
             { label: t("Добавить недостающие из стандартного набора"), icon: "sparkle", onSelect: () => void importDefault("add") },
             { label: t("Заменить список стандартным набором"), icon: "refresh", danger: true, onSelect: () => void importDefault("replace") },
           ]} />}
-          <button type="button" className="sm" onClick={openNew} disabled={!deeds}><Icon name="plus" />{t("Новое дело")}</button>
+          {!closed && <button type="button" className="sm" onClick={openNew} disabled={!deeds}><Icon name="plus" />{t("Новое дело")}</button>}
         </div>
       </div>
       {!inQuarry && <div className="tabs deed-sections mt-2" role="tablist">
@@ -143,10 +143,10 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
       {!inQuarry && !inWreck && roads && roads.length > 0 && roads.length < recommended && <p className="note warn"><Icon name="alert" /><span>{t("Рекомендуется не меньше {n} дел, иначе они начнут повторяться.", { n: recommended })}</span></p>}
       {loadError ? <ErrorState onRetry={() => void load()} /> : !shown ? <LoadingState /> : shown.length === 0 ? (
         inQuarry
-          ? <EmptyState icon="stone" text={t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={<button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="stone" text={t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
           : inWreck
-          ? <EmptyState icon="ship" text={t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={<button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
-          : <EmptyState icon="scroll" text={t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={<button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="ship" text={t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={closed ? undefined : <button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
+          : <EmptyState icon="scroll" text={t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
       ) : (
         <ul className="list">
           {shown.map((d) => { const open = expanded.has(d.id); return (
@@ -166,12 +166,12 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
               </div>
               <div className="side">
                 {d.description && <button type="button" className="ghost sm icon deed-chev" onClick={() => toggle(d.id)} aria-expanded={open} aria-label={t("Описание")} title={t("Описание")}><Icon name="chevron-down" /></button>}
-                <button type="button" className="ghost sm icon" onClick={() => openEdit(d)} aria-label={t("Изменить дело")} title={t("Изменить")}><Icon name="edit" /></button>
-                <ActionMenu label={t("Ещё")} items={[
+                {!closed && <button type="button" className="ghost sm icon" onClick={() => openEdit(d)} aria-label={t("Изменить дело")} title={t("Изменить")}><Icon name="edit" /></button>}
+                {!closed && <ActionMenu label={t("Ещё")} items={[
                   { label: t("Дублировать дело"), icon: "copy", onSelect: () => openDuplicate(d) },
                   { label: d.disabled ? t("Включить дело") : t("Выключить дело"), icon: d.disabled ? "check" : "x", onSelect: () => void toggleDisabled(d) },
                   { label: t("Удалить дело"), icon: "trash", danger: true, onSelect: () => void remove(d) },
-                ]} />
+                ]} />}
               </div>
             </li>
           ); })}

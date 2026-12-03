@@ -91,13 +91,13 @@ function useAwayCounter(url: string | null) {
   }, [url]);
 }
 
-export function CityPopup({ gameId, nodeKey, teamId, isCaptain, canAlly, version, container, onClose, onChanged, onTrade, members, meId, canFor, preview, passages }: { /** Название книги, вид города и владелец из данных карты: шапка видна сразу, до ответа сервера. */ preview?: CityPreview | null; /** Запросы прохода команды — их уже держит страница команды. */ passages?: PassagesDto | null; /** Отметка стихов испытания за участника (решение владельца 07.11): состав команды, кто я, можно ли. */ members?: ForMember[]; meId?: string; canFor?: boolean; /** Послу: выставить этот свой город на обмен (решение владельца 04.11: обмен — из карточки города). */ onTrade?: () => void; gameId: string; nodeKey: string; teamId: string; isCaptain: boolean; /** Капитан, заместитель или посол: защитный союз. */ canAlly?: boolean; version: number; container?: HTMLElement | null; onClose: () => void; onChanged: () => void }) {
+export function CityPopup({ gameId, nodeKey, teamId, isCaptain, canAlly, version, container, onClose, onChanged, onTrade, members, meId, canFor, preview, passages, readOnly = false }: { /** Завершённая игра (решение владельца 03.12): только шапка города из данных карты — название и чей он; заданий, стены, испытаний и кнопок действий нет, на сервер ничего не запрашивается. */ readOnly?: boolean; /** Название книги, вид города и владелец из данных карты: шапка видна сразу, до ответа сервера. */ preview?: CityPreview | null; /** Запросы прохода команды — их уже держит страница команды. */ passages?: PassagesDto | null; /** Отметка стихов испытания за участника (решение владельца 07.11): состав команды, кто я, можно ли. */ members?: ForMember[]; meId?: string; canFor?: boolean; /** Послу: выставить этот свой город на обмен (решение владельца 04.11: обмен — из карточки города). */ onTrade?: () => void; gameId: string; nodeKey: string; teamId: string; isCaptain: boolean; /** Капитан, заместитель или посол: защитный союз. */ canAlly?: boolean; version: number; container?: HTMLElement | null; onClose: () => void; onChanged: () => void }) {
   const { notify, confirm } = useUi();
 
   const confirmMove = () => confirm(t("Это единственный перенос за игру."), { title: t("Перенести столицу в этот город?"), okLabel: t("Перенести") });
   const url = `/api/games/${gameId}/my-city/${encodeURIComponent(nodeKey)}`;
   // Повторное открытие города — сразу с прежним ответом; свежий подменит его через мгновение.
-  const [city, setCity] = useState<MyCityDto | null>(() => stillFits(ready<MyCityDto>(url)));
+  const [city, setCity] = useState<MyCityDto | null>(() => (readOnly ? null : stillFits(ready<MyCityDto>(url))));
   /** На экране прежний ответ, свежий ещё в пути; `touched` — игрок уже двигал районы (тогда его расстановку не трогаем). */
   const stale = useRef(city !== null), touched = useRef(false);
   // Экран расстановки районов тоже считается заданием для счётчика выходов.
@@ -162,7 +162,7 @@ export function CityPopup({ gameId, nodeKey, teamId, isCaptain, canAlly, version
     // Город больше не наш к показу (не дошли, нет такого): прежний ответ с экрана убираем.
     if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setCity(null);
   }), [url]);
-  useEffect(() => { void load(); }, [load, version]);
+  useEffect(() => { if (!readOnly) void load(); }, [load, version, readOnly]);
   useEffect(() => { const tm = setInterval(() => setNow(Date.now() + skew.current), 1000); return () => clearInterval(tm); }, []);
   useEffect(() => { if (city && !order) { const d = orderDraftOf(city); if (d) setOrder(d); } }, [city, order]);
   const saveDraft = useDraftSaver(`/api/games/${gameId}/my-city/${encodeURIComponent(nodeKey)}/draft`, url);
@@ -302,7 +302,7 @@ export function CityPopup({ gameId, nodeKey, teamId, isCaptain, canAlly, version
   return (
     <Sheet size={planFull ? "full" : "md"} container={container} onClose={onClose} head={head} className={"city-sheet no-copy" + (planFull ? " plan-full" : "") + (nightEmpty ? " night-only" : "")}>
       {error && <p className="error" role="alert">{error}</p>}
-      {!city && !error && <LoadingState rows={4} />}
+      {!city && !error && !readOnly && <LoadingState rows={4} />}
       {city && !city.content && <div className="note warn"><Icon name="alert" /><span>{t("Задания для книги «{book}» ещё готовятся. Город пока нельзя взять.", { book: book?.nameRu ?? "" })}</span></div>}
 
       {/* У взятого города шагов нет (решение владельца 15.11: «они не несут уже функции… когда город уже взяли»). */}

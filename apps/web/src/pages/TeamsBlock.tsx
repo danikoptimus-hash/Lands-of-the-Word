@@ -107,12 +107,14 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
   }
 
   const full = (teams?.length ?? 0) >= teamCount;
+  /** Игра завершена (решение владельца 03.12: «чтобы админ уже больше ничего не мог там добавлять»): составы только читаются, ни добавить, ни переименовать, ни переставить, ни сменить роль нельзя. Сервер отвечает на это отказом «Игра завершена: изменения закрыты». */
+  const closed = status === "FINISHED";
   return (
     <div className="card">
       <div className="card-head">
         <h2><span className="ico"><Icon name="users" /></span>{t("Команды")} {teams && <span className="count">{t("{a} из {b}", { a: teams.length, b: teamCount })}</span>}</h2>
         {standings && <Link to={`/games/${gameId}/book`} className="btn secondary sm"><Icon name="book" />{t("Книга сезона")}</Link>}
-        {!full && <button type="button" className="sm" onClick={() => setOpen(true)} disabled={!teams}><Icon name="plus" />{t("Добавить")}</button>}
+        {!full && !closed && <button type="button" className="sm" onClick={() => setOpen(true)} disabled={!teams}><Icon name="plus" />{t("Добавить")}</button>}
       </div>
       {loadError ? <ErrorState onRetry={() => void load()} /> : !teams ? <LoadingState /> : teams.length === 0 ? <EmptyState inline icon="users" text={t("Команд пока нет: добавьте первую.")} /> : ordered(teams, standings).map(({ tm, st, rank }) => {
         const isOpen = expanded === tm.id;
@@ -126,13 +128,13 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
               <div className="name">{tm.name}
                 {/* Чипа «лидер» нет (решение владельца 04.11): место видно по номеру в списке. */}
                 {st?.status === "defeated" ? <Chip tone="bad">{t("выбыла")}</Chip> : null}
-                <span className="team-menu" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                {!closed && <span className="team-menu" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <ActionMenu label={t("Ещё")} items={[
                 { label: t("Переименовать"), icon: "edit", onSelect: () => { setRenameError(null); setRenaming({ id: tm.id, name: tm.name }); } },
                 ...(status === "DRAFT" ? [{ label: t("Удалить команду"), icon: "trash", danger: true, onSelect: () => void remove(tm) }] : []),
                 ...(status === "ACTIVE" && tm.status !== "defeated" ? [{ label: t("Оштрафовать"), icon: "alert", danger: true, onSelect: () => void penalize(tm) }] : []),
               ]} />
-                </span>
+                </span>}
               </div>
               {/* Значки вместо слов (решение владельца 07.10): участники, города, дела; испытания — выиграли, устояли, потеряли.
                   Камни Каменоломни и блоки из груза здесь не показываются (решение владельца 07.11): они видны в Каменоломне и в проверке. */}
@@ -164,12 +166,12 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
                       {m.role !== "CAPTAIN" && (
                         <span className="role-slot">
                           {m.role === "DEPUTY" && <span className="deputy-star" title={TEAM_ROLE_LABEL.DEPUTY}><Icon name="star" /><span className="sr-only">{TEAM_ROLE_LABEL.DEPUTY}</span></span>}
-                          <button type="button" className={"chip-btn role-pick icon-only" + (m.gameRole === "NONE" ? " none" : "")} aria-label={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} title={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} aria-expanded={picking} onClick={() => setPick(picking ? null : m.user.id)}>
+                          {closed ? (m.gameRole !== "NONE" ? <Chip tone="info" icon={GAME_ROLE_ICON[m.gameRole]} title={GAME_ROLE_LABEL[m.gameRole]}><span className="sr-only">{GAME_ROLE_LABEL[m.gameRole]}</span></Chip> : null) : <button type="button" className={"chip-btn role-pick icon-only" + (m.gameRole === "NONE" ? " none" : "")} aria-label={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} title={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} aria-expanded={picking} onClick={() => setPick(picking ? null : m.user.id)}>
                             <Chip tone={m.gameRole === "NONE" ? "neutral" : "info"} icon={m.gameRole === "NONE" ? "user" : GAME_ROLE_ICON[m.gameRole]}><Icon name="chevron" className="chev" /></Chip>
-                          </button>
+                          </button>}
                         </span>
                       )}
-                      <ActionMenu label={t("Ещё")} items={[
+                      {!closed && <ActionMenu label={t("Ещё")} items={[
                         m.role === "CAPTAIN"
                           ? { label: t("Снять капитана"), icon: "user", onSelect: () => void patch(tm.id, m.user.id, { role: "MEMBER" }, t("{nick} больше не капитан", { nick })) }
                           : { label: t("Сделать капитаном"), icon: "flag", onSelect: () => void patch(tm.id, m.user.id, { role: "CAPTAIN" }, t("{nick} теперь капитан", { nick })) },
@@ -179,9 +181,9 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
                           ? { label: t("Открыть взятие дел"), icon: "play", onSelect: () => void unfreeze(tm.id, m.user.id, nick) }
                           : { label: t("Закрыть взятие дел…"), icon: "lock", onSelect: () => setFreezing({ teamId: tm.id, userId: m.user.id, nick, days: 7, reason: "" }) },
                         { label: t("Убрать из команды"), icon: "trash", danger: true, sep: true, onSelect: () => void kick(tm.id, m.user.id, nick) },
-                      ]} />
+                      ]} />}
                     </div>
-                    {picking && (
+                    {picking && !closed && (
                       <div className="role-tray compact" role="group" aria-label={t("Игровая роль")}>
                         {(Object.keys(GAME_ROLE_LABEL).filter((r) => r !== "NONE") as GameRole[]).map((r) => (
                           <button key={r} type="button" className={"chip-btn" + (r === m.gameRole ? " on" : "")} aria-pressed={r === m.gameRole} onClick={() => { setPick(null); void patch(tm.id, m.user.id, { gameRole: r === m.gameRole ? "NONE" : r }, t("Роль сохранена")); }}>

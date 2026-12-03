@@ -356,13 +356,26 @@ export function JournalAdmin({ gameId, version, active, onShowOnMap }: { gameId:
   );
 }
 
+/**
+ * Куда ведёт «К игре» из книги сезона и летописи (решение владельца 03.12: «кнопка к игре ничего не открывает»): администратору —
+ * на страницу игры, участнику — на карту его команды (в завершённой игре она открывается только для просмотра). Роль берётся из
+ * состава игры: он отвечает и участнику, и администратору, в отличие от страницы администратора (там участнику — отказ).
+ */
+export function useGameHome(id: string): string {
+  const url = `/api/games/${id}/teams`;
+  const [admin, setAdmin] = useState<boolean>(() => ready<{ isAdmin: boolean }>(url)?.isAdmin ?? false);
+  useEffect(() => { let alive = true; apiReady<{ isAdmin: boolean }>(url, { join: true }).then((r) => { if (alive) setAdmin(r.isAdmin); }).catch(() => {}); return () => { alive = false; }; }, [url]);
+  return admin ? `/games/${id}` : `/games/${id}/team?karta=1`;
+}
+
 /** «Книга сезона»: страница для показа и печати. */
 export function SeasonBookPage() {
   const { id = "" } = useParams();
+  const home = useGameHome(id);
   const [book, setBook] = useState<SeasonBookDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api<SeasonBookDto>(`/api/games/${id}/season-book`).then(setBook).catch((e) => setError(e instanceof ApiError ? e.message : t("Ошибка сети"))); }, [id]);
-  if (error) return <div className="season-book"><Back to={`/games/${id}`} label={t("К игре")} /><p className="error">{error}</p></div>;
+  if (error) return <div className="season-book"><Back to={home} label={t("К игре")} /><p className="error">{error}</p></div>;
   if (!book) return <div className="season-book"><LoadingState rows={4} /></div>;
   const winner = book.standings.find((s) => s.teamId === book.game.winnerTeamId);
   const kinds: JournalKind[] = ["trial_declared", "trial_defense", "trial_repelled", "trial_won", "trial_burnt", "siege_declared", "siege_won", "siege_repelled", "peace_made", "peace_broken", "peace_violated", "ally_joined", "city_captured", "ruins_taken", "visit_rejected", "visit_expired"];
@@ -371,7 +384,7 @@ export function SeasonBookPage() {
   return (
     <div className="season-book">
       <div className="no-print">
-        <Back to={`/games/${id}`} label={t("К игре")} />
+        <Back to={home} label={t("К игре")} />
         <div className="page-head">
           <h1><span className="ico"><Icon name="book" /></span>{t("Книга сезона")}</h1>
           <button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />{t("Печать")}</button>
@@ -418,7 +431,7 @@ export function SeasonBookPage() {
           {chronicles.map((c) => <div key={c.id} className="book-chronicle"><div className="muted">{fmtDate(c.at, { time: false })}</div>{c.text.split("\n").map((l, i) => <p key={i}>{l}</p>)}</div>)}
         </section>
       )}
-      <p className="no-print mt-3"><Link to={`/games/${id}`}>{t("К игре")}</Link></p>
+      <p className="no-print mt-3"><Link to={home}>{t("К игре")}</Link></p>
     </div>
   );
 }
