@@ -397,7 +397,7 @@ export function SeasonBookPage() {
         <GameBack to={home} />
         <div className="page-head">
           <h1><span className="ico"><Icon name="book" /></span>{t("Книга сезона")}</h1>
-          <button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />{t("Печать")}</button>
+          <button type="button" className="btn secondary" onClick={() => window.print()}><Icon name="printer" />{t("Печать")}</button>
         </div>
         <p className="hint">{t("Итоги для показа на собрании. Кнопка «Печать» — для бумаги.")}</p>
       </div>
