@@ -2,7 +2,6 @@ import { prisma } from "../db.js";
 import { publish } from "./events.js";
 import { notifyTeam } from "./notify.js";
 import { fmtDate, msg } from "./i18n.js";
-import { FINISHED_MESSAGE } from "./gameOpen.js";
 import { onCityOwned } from "./teamMap.js";
 import { days, rulesOf, type Rules } from "./rules.js";
 import { isLocked } from "./battles.js";
@@ -117,14 +116,12 @@ export async function siegeOptions(gameId: string, teamId: string, nodeKey: stri
     prisma.teamCityState.findFirst({ where: { gameId, nodeKey, capturedAt: { not: null } } }),
     prisma.teamCityState.findUnique({ where: { teamId_nodeKey: { teamId, nodeKey } } }),
     prisma.siege.findFirst({ where: { gameId, nodeKey, status: "ACTIVE" } }),
-    prisma.game.findUnique({ where: { id: gameId }, select: { settings: true, victoryAt: true, status: true, deletedAt: true } }),
+    prisma.game.findUnique({ where: { id: gameId }, select: { settings: true, victoryAt: true } }),
   ]);
   const rules = rulesOf(game?.settings);
   const maxed = node.maxReachedAt !== null;
   let reason: string | null = null;
-  // Завершённая игра: осады нет и кнопки нет (решение владельца 03.12, services/gameOpen.ts).
-  if (game?.status === "FINISHED" || game?.deletedAt) reason = FINISHED_MESSAGE;
-  else if (game?.victoryAt) reason = "Празднование победы: вызовов и осад больше нет";
+  if (game?.victoryAt) reason = "Празднование победы: вызовов и осад больше нет";
   else if (!maxed) reason = "Осада делами возможна только для города, где хранители выучили всю книгу";
   else if (!owner || owner.teamId === teamId) reason = "Город не принадлежит другой команде";
   else if (await peaceBetween(gameId, teamId, owner.teamId)) reason = "Между вашими командами мир: осада невозможна, пока мир не расторгнут";

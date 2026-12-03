@@ -64,9 +64,7 @@ export async function freeCity(gameId: string, teamId: string, nodeKey: string):
 
 /** Отчёт не сдан до полуночи: город свободен. Вызывается из минутной уборки. */
 export async function expireVisits(gameId?: string): Promise<number> {
-  // Только идущие партии (решение владельца 03.12: в завершённой игре ничего не меняется): раньше просроченный визит
-  // освобождал город и в завершённой партии — «Итоги» менялись после конца.
-  const late = await prisma.cityVisit.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", dueAt: { lt: new Date() }, game: { status: "ACTIVE" } }, include: { team: { select: { name: true } } } });
+  const late = await prisma.cityVisit.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", dueAt: { lt: new Date() } }, include: { team: { select: { name: true } } } });
   for (const v of late) {
     await prisma.cityVisit.update({ where: { id: v.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
     const freed = await freeCity(v.gameId, v.teamId, v.nodeKey);

@@ -308,7 +308,6 @@ const EN: Record<string, string> = {
   "Уведомления пока недоступны: попробуйте позже": "Notifications are not available yet: try again later",
   "Слишком много устройств с уведомлениями": "Too many devices with notifications",
   "Игра завершена: список адресатов очищен": "The game is over: the recipient list has been cleared",
-  "Игра завершена: изменения закрыты": "The game is over: no more changes can be made",
   "Слишком много адресатов": "Too many recipients",
   "Адресат не найден": "Recipient not found",
   "Сначала добавьте адресатов конвертов на вкладке «Обзор»": "Add envelope recipients on the “Overview” tab first",
