@@ -64,6 +64,8 @@ async function once<T>(url: string, init: RequestInit, read: boolean): Promise<T
  */
 export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const read = (init.method ?? "GET").toUpperCase() === "GET";
+  // Своё действие меняет данные: чтение, начатое до его ответа, другим уже не отдаётся (apiReady с `share`).
+  if (!read) { try { return await once<T>(url, init, read); } finally { markChange(); } }
   try { return await once<T>(url, init, read); }
   catch (e) {
     const again = read && (e instanceof ApiError ? RETRY_STATUS.has(e.status) : e instanceof TypeError);
@@ -83,6 +85,16 @@ const READY = new Map<string, unknown>();
 const INFLIGHT = new Map<string, Promise<unknown>>();
 /** Когда ответ пришёл с сервера (а не из снимка с прошлого запуска): по этому видно, что он свежий. */
 const FRESH = new Map<string, number>();
+/**
+ * Номер последней известной перемены: своё действие (не чтение) или событие сервера. Чтение помнит номер, с которым ушло:
+ * если с тех пор перемен не было, его ответ годится всем, кто просит то же самое (`share`), — второй такой же запрос
+ * не нужен (жалоба владельца 03.12: одно «Принять» в «Проверке» давало 40 запросов, по пять одинаковых).
+ */
+let changeNo = 0;
+const ASKED_AT = new Map<string, number>(), GOT_AT = new Map<string, number>();
+export function markChange(): void { changeNo++; }
+/** Поправить готовый ответ в памяти (решённая сдача ушла из перечня): раздел, открытый снова, не покажет её до свежего ответа. */
+export function patchReady<T>(url: string, fn: (value: T) => T): void { if (READY.has(url)) READY.set(url, fn(READY.get(url) as T)); }
 /** Поколение памяти: растёт при входе и выходе. Ответ, запрошенный до смены учётки, в память уже не пишется. */
 let generation = 0;
 /** Учётка, чьи ответы лежат в памяти и запоминаются между запусками (ставит AuthProvider). */
@@ -121,16 +133,21 @@ export function forgetReady(url: string): void { READY.delete(url); FRESH.delete
  * открывает страницу команды — раньше самый тяжёлый ответ качался дважды). После своего действия `join` не ставят:
  * нужен ответ, начатый после действия.
  */
-export function apiReady<T>(url: string, opts: { join?: boolean; /** не класть ответ в память (сверка «карта та же») */ keep?: boolean } = {}): Promise<T> {
+export function apiReady<T>(url: string, opts: { join?: boolean; /** не класть ответ в память (сверка «карта та же») */ keep?: boolean; /** взять идущий или пришедший за последние 2 с ответ, если он запрошен после последней перемены (markChange) */ share?: boolean } = {}): Promise<T> {
   const going = INFLIGHT.get(url);
   if (going && opts.join) return going as Promise<T>;
+  if (opts.share) {
+    if (going && ASKED_AT.get(url) === changeNo) return going as Promise<T>;
+    const got = FRESH.get(url);
+    if (!going && got !== undefined && Date.now() - got < 2000 && GOT_AT.get(url) === changeNo && READY.has(url)) return Promise.resolve(READY.get(url) as T);
+  }
   // «Взять тот, что в пути» годится и для ответа, пришедшего только что: главная запросила состав заранее, ответ успел прийти,
   // а страница команды открылась секундой позже — второй такой же запрос не нужен.
   const at = FRESH.get(url);
   if (opts.join && at !== undefined && Date.now() - at < 5000 && READY.has(url)) return Promise.resolve(READY.get(url) as T);
-  const gen = generation;
-  const p: Promise<T> = api<T>(url).then((r) => { if (gen === generation && opts.keep !== false) { READY.set(url, r); FRESH.set(url, Date.now()); if (owner) saveSnap(url, owner, r); } return r; }).finally(() => { if (INFLIGHT.get(url) === p) INFLIGHT.delete(url); });
-  INFLIGHT.set(url, p);
+  const gen = generation, asked = changeNo;
+  const p: Promise<T> = api<T>(url).then((r) => { if (gen === generation && opts.keep !== false) { READY.set(url, r); FRESH.set(url, Date.now()); GOT_AT.set(url, asked); if (owner) saveSnap(url, owner, r); } return r; }).finally(() => { if (INFLIGHT.get(url) === p) INFLIGHT.delete(url); });
+  INFLIGHT.set(url, p); ASKED_AT.set(url, asked);
   return p;
 }
 /** Запросить заранее то, чего ещё нет в памяти и что ещё не в пути; ошибки молча (раздел запросит сам при открытии). */

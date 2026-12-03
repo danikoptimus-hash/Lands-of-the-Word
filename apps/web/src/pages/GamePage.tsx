@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, apiReady, prefetch, ready, type MapEdgeDto, type MapHexDto, type MapNodeDto, type StormSlot, type VictoryDto } from "../lib/api";
 import { AdminMap, type BattleProgress, type CityProgress, type MapFocus, type TeamProgress } from "./AdminMap";
 import { collectMoves, progressAt, TimelineDock } from "./Timeline";
-import { useCoalesced, useGameEvents } from "../lib/useGameEvents";
+import { useGameEvents, type GameEventType } from "../lib/useGameEvents";
+import { useMapCover } from "../lib/mapCover";
 import { TeamsBlock } from "./TeamsBlock";
 import { DeedsBlock } from "./DeedsBlock";
 import { StartBlock, type MapStats } from "./StartBlock";
@@ -35,6 +36,25 @@ interface GameDto { id: string; name: string; createdById?: string; status: stri
 type Tab = "overview" | "map" | "teams" | "deeds" | "review" | "analytics" | "awards" | "settings";
 const TABS: Tab[] = ["overview", "map", "teams", "deeds", "review", "analytics", "awards", "settings"];
 /** Аналитика игры грузится отдельным файлом: графики нужны только администратору (решение владельца 23.10). */
+/** Счётчики плиток: что ждёт администратора. */
+type CountKey = "teams" | "deeds" | "submissions" | "quarry" | "wrecks" | "battles" | "walls" | "recipients" | "visits";
+const COUNT_KEYS: CountKey[] = ["teams", "deeds", "submissions", "quarry", "wrecks", "battles", "walls", "recipients", "visits"];
+/**
+ * Что перечитывать по какому событию игры (жалоба владельца 03.12: «нажимаю „Принять“… секунды 2, 3, 4 приходится ждать»).
+ * Раньше любое событие перечитывало всё: девять счётчиков и каждый блок «Проверки» — одно «Принять» давало 40 запросов.
+ * Теперь счётчик и блок перечитываются, только когда пришло событие их вида (по тому, что публикует сервер); «game»
+ * (переподключение канала, настройки, конец игры) по-прежнему перечитывает всё. Остальные разделы — как раньше, по любому.
+ */
+const WATCH: Record<CountKey | "passages" | "wrecksMap", GameEventType[]> = {
+  teams: ["teams"], deeds: ["deeds"], recipients: [],
+  // «teams» у Каменоломни и кораблей: в их строках стоит «у команды: N камней / блоков», а камни команды меняет и
+  // соседний блок (принятая работа с корабля, принятое дело Каменоломни, «вымостить», блок стены из груза) — разбор 03.12.
+  submissions: ["submissions", "tasks"], quarry: ["quarry", "teams"], wrecks: ["wrecks", "teams"], wrecksMap: ["wrecks"],
+  battles: ["battles", "submissions", "cities"], walls: ["cities", "battles"], visits: ["cities"],
+  passages: ["map", "cities", "peace", "trades"],
+};
+/** События, от которых карта прогресса (пройденные стороны, города, испытания) не меняется. */
+const NO_PROGRESS = new Set<GameEventType>(["deeds", "journal", "awards"]);
 type Progress = { /** Победа над последней столицей (решение владельца 26.11): окно празднования, салют на карте. */ victory?: VictoryDto | null; teams: TeamProgress[]; startedAt: string | null; cities: CityProgress[]; battles: BattleProgress[] };
 
 /**
@@ -51,6 +71,10 @@ export function GamePage() {
   const tab: Tab = (TABS as string[]).includes(location.hash.slice(1)) ? (location.hash.slice(1) as Tab) : "map";
   const setTab = (next: Tab) => navigate({ hash: next === "map" ? "" : next }, { replace: true });
   const [screenEl, setScreenEl] = useState<HTMLDivElement | null>(null);
+  // Карта под листом раздела — как у участников (решение владельца 16.11, lib/mapCover.ts): на телефоне лист закрывает
+  // карту почти целиком, и слои под ним не рисуют; на планшете и компьютере карта видна вокруг окна и живёт как раньше.
+  const [mapAreaEl, setMapAreaEl] = useState<HTMLDivElement | null>(null);
+  useMapCover(mapAreaEl);
   // Панель разделов работает как у участников (решение владельца 16.11): из открытого раздела сразу переходят в другой,
   // лист при этом остаётся тем же — значит, прокрутку прежнего раздела надо сбросить, иначе новый откроется с середины.
   useEffect(() => { screenEl?.querySelector(".overlay.admin-popup .overlay-body")?.scrollTo({ top: 0 }); }, [tab, screenEl]);
@@ -71,7 +95,10 @@ export function GamePage() {
   const [genError, setGenError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
-  const [counts, setCounts] = useState({ teams: 0, deeds: 0, submissions: 0, quarry: 0, wrecks: 0, battles: 0, walls: 0, recipients: 0, visits: 0 });
+  const [counts, setCounts] = useState<Record<CountKey, number>>({ teams: 0, deeds: 0, submissions: 0, quarry: 0, wrecks: 0, battles: 0, walls: 0, recipients: 0, visits: 0 });
+  /** Сколько раз приходило событие каждого вида (WATCH): от этих чисел зависят «Проверка», счётчики и корабли на карте. */
+  const [seen, setSeen] = useState<Partial<Record<GameEventType, number>>>({});
+  const topic = (k: keyof typeof WATCH) => (seen.game ?? 0) + WATCH[k].reduce((n, x) => n + (seen[x] ?? 0), 0);
   const [progress, setProgress] = useState<Progress | null>(() => ready<Progress>(`/api/games/${id}/progress`));
   /** «Посмотреть на карте» из «Проверки» и блока «Команды» (просьба владельца 10.10): закрыть раздел и показать сторону дела вблизи. */
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
@@ -84,7 +111,8 @@ export function GamePage() {
   const shown = useMemo(() => (progress && at ? progressAt(progress.teams, at) : progress?.teams ?? null), [progress, at]);
   const moves = useMemo(() => (progress?.startedAt ? collectMoves(progress.teams, progress.cities, progress.startedAt) : []), [progress]);
   const shownCities = useMemo(() => (progress && at ? progress.cities.filter((c) => !c.capturedAt || Date.parse(c.capturedAt) <= at.getTime()) : progress?.cities ?? null), [progress, at]);
-  const bump = () => setVersion((v) => v + 1);
+  /** Своя правка в разделе (команды, дела, настройки): разделы и все счётчики перечитываются. */
+  const bump = () => { setVersion((v) => v + 1); if (game) void loadCounts(game.status); };
   // Значки наград — в фоне при заходе (владелец 30.10): карточки участников и команд открываются без догрузки.
   useEffect(() => { if (game?.status === "ACTIVE" || game?.status === "FINISHED") preloadAllAwardImages(); }, [game?.status]);
   // Разделы открываются сразу (решение владельца 24.10): их данные запрашиваются заранее вместе со страницей, а код графиков
@@ -101,39 +129,82 @@ export function GamePage() {
     setObserver(Boolean(r.observer)); setGame(r.game); setDisplayTimeZone((r.game.settings as { rules?: { timeZone?: string } }).rules?.timeZone); setHexes(r.hexes); setNodes(r.nodes); setEdges(r.edges); setStats((s) => s ?? r.game.settings.mapStats ?? null);
     setError(null);
   }, [id]);
-  // Перечитывания по событиям склеиваются (решение владельца 23.10): несколько событий за 2,5 с — одно перечитывание.
-  const loadLater = useCoalesced(load), progressLater = useCoalesced(loadProgress), bumpLater = useCoalesced(bump);
-  useGameEvents(id, (e) => { if (e.type === "game" || e.type === "map") loadLater(); if (e.type !== "deeds") progressLater(); bumpLater(); });
-
-  /** Счётчики для вкладок и чек-листа: что ждёт администратора. Лёгкие запросы, обновляются с каждым событием игры. */
-  const loadCounts = useCallback(async (status: string) => {
+  /**
+   * Счётчики для вкладок и чек-листа: что ждёт администратора. Лёгкие запросы; `keys` — только эти (по событию их вида).
+   * Адреса те же, что у блоков «Проверки»: открытый блок берёт уже идущий ответ (`share`), второй такой же запрос не уходит.
+   */
+  const loadCounts = useCallback(async (status: string, keys: CountKey[] = COUNT_KEYS) => {
     const active = status === "ACTIVE";
-    const [teams, deeds, submissions, quarry, wrecks, battles, walls, recipients, visits] = await Promise.all([
-      api<{ teams: unknown[] }>(`/api/games/${id}/teams`).then((r) => r.teams.length).catch(() => 0),
+    const get = <T,>(url: string) => apiReady<T>(url, { share: true });
+    const read: Record<CountKey, () => Promise<number> | number> = {
+      teams: () => get<{ teams: unknown[] }>(`/api/games/${id}/teams`).then((r) => r.teams.length),
       // Счётчик раздела «Дела» — все дела на дорогах, включённые и выключенные, без дел Каменоломни (решения владельца 05.10 и 07.10).
-      api<{ deeds: Array<{ quarry?: boolean }> }>(`/api/games/${id}/deeds`).then((r) => r.deeds.filter((d) => !d.quarry).length).catch(() => 0),
-      active ? api<{ tasks: unknown[] }>(`/api/games/${id}/submissions`).then((r) => r.tasks.length).catch(() => 0) : 0,
+      deeds: () => get<{ deeds: Array<{ quarry?: boolean }> }>(`/api/games/${id}/deeds`).then((r) => r.deeds.filter((d) => !d.quarry).length),
+      submissions: () => active ? get<{ tasks: unknown[] }>(`/api/games/${id}/submissions`).then((r) => r.tasks.length) : 0,
       // Сдачи Каменоломни тоже ждут проверки — считаем их в кружке «Проверка» (замечание владельца 07.10).
-      active ? api<{ works: unknown[] }>(`/api/games/${id}/quarry/submissions`).then((r) => r.works.length).catch(() => 0) : 0,
+      quarry: () => active ? get<{ works: unknown[] }>(`/api/games/${id}/quarry/submissions`).then((r) => r.works.length) : 0,
       // Сдачи срочных заданий с разбитых кораблей (решение владельца 04.11) — в тот же кружок «Проверка».
-      active ? api<{ works: unknown[] }>(`/api/games/${id}/wrecks/submissions`).then((r) => r.works.length).catch(() => 0) : 0,
+      wrecks: () => active ? get<{ works: unknown[] }>(`/api/games/${id}/wrecks/submissions`).then((r) => r.works.length) : 0,
       // Идущие испытания — как на вкладке «Идут» в блоке «Испытания» (решение владельца 04.11: «если активных испытаний 3»).
-      active ? api<{ battles: Array<{ status: string }> }>(`/api/games/${id}/battles`).then((r) => r.battles.filter((b) => b.status === "ATTACK" || b.status === "DEFENSE" || b.status === "QUEUED").length).catch(() => 0) : 0,
+      battles: () => active ? get<{ battles: Array<{ status: string }> }>(`/api/games/${id}/battles`).then((r) => r.battles.filter((b) => b.status === "ATTACK" || b.status === "DEFENSE" || b.status === "QUEUED").length) : 0,
       // Блоки городской стены на проверке (замечание владельца 02.11: «почему нет уведомления на плитке про стены») — в тот же кружок.
-      active ? api<{ blocks: Array<{ status: string }> }>(`/api/games/${id}/walls`).then((r) => r.blocks.filter((b) => b.status === "SUBMITTED").length).catch(() => 0) : 0,
-      status !== "FINISHED" ? api<{ recipients: unknown[] }>(`/api/games/${id}/recipients`).then((r) => r.recipients.length).catch(() => 0) : 0,
+      walls: () => active ? get<{ blocks: Array<{ status: string }> }>(`/api/games/${id}/walls`).then((r) => r.blocks.filter((b) => b.status === "SUBMITTED").length) : 0,
+      recipients: () => status !== "FINISHED" ? get<{ recipients: unknown[] }>(`/api/games/${id}/recipients`).then((r) => r.recipients.length) : 0,
       // Отчёты о визитах, ждущие решения, — второй значок на плитке «Проверка» (решение владельца 29.10): сдачи дел и визиты считаются порознь.
-      active ? api<{ visits: Array<{ status: string }> }>(`/api/games/${id}/visits`).then((r) => r.visits.filter((v) => v.status === "SUBMITTED").length).catch(() => 0) : 0,
-    ]);
-    setCounts({ teams, deeds, submissions, quarry, wrecks, battles, walls, recipients, visits });
+      visits: () => active ? get<{ visits: Array<{ status: string }> }>(`/api/games/${id}/visits`).then((r) => r.visits.filter((v) => v.status === "SUBMITTED").length) : 0,
+    };
+    const got = await Promise.all(keys.map(async (k) => [k, await Promise.resolve(read[k]()).catch(() => 0)] as const));
+    setCounts((c) => ({ ...c, ...Object.fromEntries(got) }));
   }, [id]);
+
+  /**
+   * Перечитывания по событиям склеиваются (решение владельца 23.10): несколько событий за 2,5–4 с — одно перечитывание,
+   * и только того, что от них зависит (WATCH). Своё решение в «Проверке» (decided) склеивается с событиями о нём же
+   * за 0,6 с: сервер шлёт их вместе с ответом, и раньше они давали вторую и третью пачку тех же запросов.
+   */
+  const pend = useRef(new Set<GameEventType>());
+  const needGame = useRef(false);
+  const flushAt = useRef<{ timer: ReturnType<typeof setTimeout>; due: number } | null>(null);
+  const flush = useRef<() => void>(() => {});
+  flush.current = () => {
+    flushAt.current = null;
+    const types = [...pend.current];
+    pend.current.clear();
+    // Устройство карты (гексы, узлы, дороги) и настройки меняются только с событием «game» или общим «map» без команды;
+    // «map» одной команды — это её карта, а не карта игры (раньше по нему перечитывалась и перестраивалась вся карта).
+    if (needGame.current) { needGame.current = false; void load().catch(() => {}); }
+    if (types.length === 0) return;
+    if (types.some((x) => !NO_PROGRESS.has(x))) void loadProgress();
+    if (game) { const all = types.includes("game"); const keys = COUNT_KEYS.filter((k) => all || WATCH[k].some((x) => types.includes(x))); if (keys.length) void loadCounts(game.status, keys); }
+    setSeen((v) => { const n = { ...v }; for (const x of types) n[x] = (n[x] ?? 0) + 1; return n; });
+    setVersion((v) => v + 1);
+  };
+  const refreshIn = useCallback((ms: number) => {
+    const due = Date.now() + ms, cur = flushAt.current;
+    if (cur && cur.due <= due) return;
+    if (cur) clearTimeout(cur.timer);
+    flushAt.current = { due, timer: setTimeout(() => flush.current(), ms) };
+  }, []);
+  useEffect(() => () => { if (flushAt.current) clearTimeout(flushAt.current.timer); }, []);
+  useGameEvents(id, (e) => {
+    pend.current.add(e.type);
+    if (e.type === "game" || (e.type === "map" && !e.teamId)) needGame.current = true;
+    // Случайная добавка размазывает волну: после события сотни клиентов перечитывают не в одну секунду (прогон 24.10).
+    refreshIn(2500 + Math.random() * 1500);
+  });
+  /** Решение в «Проверке»: строка уже ушла из перечня; счётчик плитки — сразу, свежие списки и карта — одной пачкой следом. */
+  const decided = (key: CountKey) => (left?: number) => {
+    if (left) setCounts((c) => ({ ...c, [key]: Math.max(0, c[key] - left) }));
+    for (const x of WATCH[key]) pend.current.add(x);
+    refreshIn(600);
+  };
 
   const loadAll = useCallback(() => { load().catch((e) => setError(e instanceof ApiError ? e.message : t("Ошибка сети"))); void loadProgress(); }, [load, loadProgress]);
   useEffect(() => { loadAll(); }, [loadAll]);
   // Черновик без карты: сразу показать чек-лист подготовки (обзор), карту всё равно ещё смотреть не на что.
   const autoOpened = useRef(false);
   useEffect(() => { if (game && game.status === "DRAFT" && hexes.length === 0 && !autoOpened.current && !location.hash) { autoOpened.current = true; setTab("overview"); } }, [game, hexes.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (game) void loadCounts(game.status); }, [game?.status, version, loadCounts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (game) void loadCounts(game.status); }, [game?.status, loadCounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function generate() {
     if (nodes.length > 0 && !(await confirm(t("Города и старты будут расставлены заново."), { title: t("Сгенерировать карту заново?"), okLabel: t("Сгенерировать") }))) return;
@@ -190,9 +261,9 @@ export function GamePage() {
   return (
     // with-popup: раздел открыт — панель разделов, шапка и шестерёнка стоят выше листа и затемнения (admin.css).
     <div className={"admin-screen" + (open ? " with-popup" : "")} ref={setScreenEl}>
-      <div className="admin-map-area">
+      <div className="admin-map-area" ref={setMapAreaEl}>
         {hasMap ? (
-          <AdminMap fullscreen at={at} gameId={game.id} timeZone={(game.settings as { rules?: { timeZone?: string } }).rules?.timeZone} storms={(game.settings as { rules?: { storms?: StormSlot[] } }).rules?.storms} hexes={hexes} nodes={nodes} edges={edges} progress={shown} cities={shownCities} battles={at ? [] : progress?.battles ?? null} victory={progress?.victory ?? null} version={version} onReview={game.status === "FINISHED" ? undefined : () => setTab("review")} closed={game.status === "FINISHED"} focus={mapFocus} />
+          <AdminMap fullscreen at={at} gameId={game.id} timeZone={(game.settings as { rules?: { timeZone?: string } }).rules?.timeZone} storms={(game.settings as { rules?: { storms?: StormSlot[] } }).rules?.storms} hexes={hexes} nodes={nodes} edges={edges} progress={shown} cities={shownCities} battles={at ? [] : progress?.battles ?? null} victory={progress?.victory ?? null} version={version} wrecksVersion={topic("wrecksMap")} onReview={game.status === "FINISHED" ? undefined : () => setTab("review")} closed={game.status === "FINISHED"} focus={mapFocus} />
         ) : (
           <div className="admin-empty">
             <div className="card">
@@ -251,13 +322,13 @@ export function GamePage() {
           {open === "deeds" && <div key="deeds"><DeedsBlock gameId={game.id} mode="roads" closed={game.status === "FINISHED"} version={version} onChange={bump} onShowOnMap={showOnMap} /></div>}
           {open === "review" && (active ? (
             <div key="review">
-              <SubmissionsBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} onShowOnMap={showOnMap} />
-              <QuarryBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} />
-              <WrecksBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} />
-              <BattlesBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} />
-              <WallsBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} />
-              <VisitsBlock gameId={game.id} version={version} onDecided={() => { void loadProgress(); bump(); }} />
-              <PassagesBlock gameId={game.id} version={version} />
+              <SubmissionsBlock gameId={game.id} version={topic("submissions")} onDecided={decided("submissions")} onShowOnMap={showOnMap} />
+              <QuarryBlock gameId={game.id} version={topic("quarry")} onDecided={decided("quarry")} />
+              <WrecksBlock gameId={game.id} version={topic("wrecks")} onDecided={decided("wrecks")} />
+              <BattlesBlock gameId={game.id} version={topic("battles")} onDecided={decided("battles")} />
+              <WallsBlock gameId={game.id} version={topic("walls")} onDecided={decided("walls")} />
+              <VisitsBlock gameId={game.id} version={topic("visits")} onDecided={decided("visits")} />
+              <PassagesBlock gameId={game.id} version={topic("passages")} />
             </div>
           ) : (
             <div className="card"><EmptyState icon="check" text={draft ? t("Появится после старта игры.") : t("Игра завершена: проверять больше нечего.")} /></div>

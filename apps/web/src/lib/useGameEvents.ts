@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { markChange } from "./api";
 
 export type GameEventType = "game" | "map" | "teams" | "deeds" | "tasks" | "submissions" | "cities" | "battles" | "journal" | "peace" | "quarry" | "trades" | "awards" | "wrecks";
 export interface GameEvent { type: GameEventType; teamId?: string; at: number }
@@ -41,7 +42,8 @@ function open(gameId: string, s: Stream): void {
   const seen = () => { s.lastAt = Date.now(); };
   const toMaps = (m: MapPush) => { for (const h of [...s.maps]) { try { h.current?.(m); } catch { /* слушатель не должен ломать канал */ } } };
   const toAll = (e: GameEvent) => { for (const h of [...s.handlers]) { try { h.current(e); } catch { /* слушатель не должен ломать канал */ } } };
-  es.addEventListener("change", (ev) => { seen(); try { toAll(JSON.parse((ev as MessageEvent).data)); } catch { /* пропускаем битое */ } });
+  // Перемена на сервере: ответы, запрошенные до неё, другим экранам уже не отдаются (lib/api.ts, `share`).
+  es.addEventListener("change", (ev) => { seen(); markChange(); try { toAll(JSON.parse((ev as MessageEvent).data)); } catch { /* пропускаем битое */ } });
   es.addEventListener("map-patch", (ev) => { seen(); try { toMaps({ kind: "patch", ...JSON.parse((ev as MessageEvent).data) }); } catch { /* пропускаем битое */ } });
   es.addEventListener("map-stale", (ev) => { seen(); try { toMaps({ kind: "stale", ...JSON.parse((ev as MessageEvent).data) }); } catch { /* пропускаем битое */ } });
   es.addEventListener("hb", () => { seen(); s.beats = true; });
@@ -49,7 +51,7 @@ function open(gameId: string, s: Stream): void {
     seen(); s.up = true; s.fails = 0;
     try { if (Number((JSON.parse((ev as MessageEvent).data) as { hb?: number }).hb) > 0) s.beats = true; } catch { /* старый сервер: пустое приветствие */ }
     const first = s.hellos++ === 0;
-    if (s.down) { s.down = false; toAll({ type: "game", at: Date.now() }); }
+    if (s.down) { s.down = false; markChange(); toAll({ type: "game", at: Date.now() }); }
     // Первое приветствие: карту могли запросить на секунды раньше, чем открылся канал, — событие в этом окне потерялось бы.
     else if (first) toMaps({ kind: "check" });
   });

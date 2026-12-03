@@ -11,7 +11,7 @@ import { TeamAvatar } from "../components/TeamAvatar";
 import { Tabs } from "../components/Tabs";
 import { Sheet } from "../components/Sheet";
 import { EmptyState } from "../components/State";
-import { LinkList, ReturnBox, ReviewCard, useAutoRefresh } from "./SubmissionsBlock";
+import { LinkList, ReturnBox, ReviewCard, useAutoRefresh, useLocalFix } from "./SubmissionsBlock";
 import { TrialFlow, type StepKey } from "./TrialFlow";
 import { ClockFace } from "../components/TrialClock";
 
@@ -36,7 +36,7 @@ function TrialArrow() {
  * с раскладкой, «Проверка» — записи стороны с «Принять»/«Вернуть»; счётчик на медальоне — записи на проверке.
  * Счётчик карточки — все записи на проверке. В листе отрывка сверху — часы стороны (решение владельца 03.11).
  */
-export function BattlesBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: () => void }) {
+export function BattlesBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: (left?: number) => void }) {
   const { notify, confirm } = useUi();
   const [rows, setRows] = useState<BattleDto[] | null>(() => ready<{ battles: BattleDto[] }>(`/api/games/${gameId}/battles`)?.battles ?? null);
   const [loadError, setLoadError] = useState(false);
@@ -46,12 +46,19 @@ export function BattlesBlock({ gameId, version = 0, onDecided }: { gameId: strin
   const [expiring, setExpiring] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null); // гаснут кнопки только у решаемой записи (04.10)
   const [sheet, setSheet] = useState<{ battleId: string; step: StepKey } | null>(null);
-  const load = useCallback(() => apiReady<{ battles: BattleDto[] }>(`/api/games/${gameId}/battles`).then((r) => { setRows(r.battles); setLoadError(false); }).catch(() => setLoadError(true)), [gameId]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/battles`;
+  const fix = useLocalFix<BattleDto>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return apiReady<{ battles: BattleDto[] }>(listUrl, { share: true }).then((r) => { setRows(fix.apply(r.battles, since)); setLoadError(false); }).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
 
   async function decide(battleId: string, entryId: string, approve: boolean, comment = "") {
     setBusyId(entryId);
-    try { await api(`/api/games/${gameId}/battles/${battleId}/entries/${entryId}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); notify(approve ? t("Запись принята") : t("Запись возвращена")); setReturning(null); await load(); onDecided(); }
+    try {
+      await api(`/api/games/${gameId}/battles/${battleId}/entries/${entryId}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) });
+      // Запись сразу меняет отметку; суммы и часы стороны приходят со свежим списком следом (onDecided).
+      fix.add((rs) => rs.map((b) => (b.id !== battleId ? b : { ...b, entries: b.entries.map((e) => (e.id === entryId && e.status === "SUBMITTED" ? { ...e, status: approve ? "APPROVED" : "REJECTED", adminComment: approve ? e.adminComment : comment } : e)) })), listUrl, "battles");
+      notify(approve ? t("Запись принята") : t("Запись возвращена")); setReturning(null); onDecided();
+    }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
@@ -61,7 +68,7 @@ export function BattlesBlock({ gameId, version = 0, onDecided }: { gameId: strin
     const ok = await confirm(attack ? t("Ход претендентов закроется как просроченный: вызов сгорит, к ставке команды добавится штраф. Отменить нельзя.") : t("Ход хранителей закроется как просроченный: город будет потерян, если стена не закроет ответ. Отменить нельзя."), { title: t("Время вышло?"), okLabel: t("Время вышло") });
     if (!ok) return;
     setBusyId(b.id);
-    try { await api(`/api/games/${gameId}/battles/${b.id}/expire`, { method: "POST", body: JSON.stringify({ comment }) }); notify(t("Ход закрыт как просроченный")); setExpiring(null); setSheet(null); await load(); onDecided(); }
+    try { await api(`/api/games/${gameId}/battles/${b.id}/expire`, { method: "POST", body: JSON.stringify({ comment }) }); notify(t("Ход закрыт как просроченный")); setExpiring(null); setSheet(null); onDecided(); }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }
