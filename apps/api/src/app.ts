@@ -6,7 +6,6 @@ import fastifyStatic from "@fastify/static";
 import { ZodError } from "zod";
 import { loadEnv, type Env } from "./env.js";
 import { attachUser } from "./auth.js";
-import { closedGameGuard } from "./services/gameOpen.js";
 import { prisma } from "./db.js";
 import { authRoutes } from "./routes/auth.js";
 import { googleRoutes } from "./routes/google.js";
@@ -60,8 +59,6 @@ export async function buildApp(envOverrides: Partial<Record<keyof Env, string>> 
   await app.register(cookie, { secret: config.SESSION_SECRET });
   await app.register(rateLimit, { global: false });
   app.addHook("preHandler", attachUser);
-  // Завершённая партия закрыта для изменений (решение владельца 03.12, services/gameOpen.ts): одна проверка на все маршруты.
-  app.addHook("preHandler", closedGameGuard);
   // Время ответа и ошибки для дашборда суперадмина (только /api, без содержимого запросов).
   app.addHook("onResponse", (request, reply, done) => {
     if (request.url.startsWith("/api/")) recordResponse(reply.statusCode, reply.elapsedTime, request.routeOptions?.url ?? request.url.split("?")[0] ?? "");

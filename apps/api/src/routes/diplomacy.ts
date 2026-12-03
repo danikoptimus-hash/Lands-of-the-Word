@@ -11,7 +11,6 @@ import { ensureFrontier, isSeaKey } from "../services/teamMap.js";
 import { days, rulesOf } from "../services/rules.js";
 import { notifyTeam } from "../services/notify.js";
 import { err, fmtDay, msg, toLocale } from "../services/i18n.js";
-import { FINISHED_MESSAGE, gameClosed } from "../services/gameOpen.js";
 import { loadBook, verseText, formatRange, parseDistrictRange } from "../services/bible.js";
 import { chiasmHint, hintLimit, loadCityContent } from "../services/cities.js";
 import { BOOKS, hexCorners, parseVertexKey, vertexHexes, vertexKey } from "@lotw/domain";
@@ -115,9 +114,7 @@ export async function diplomacyRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const m = await requireMember(request, reply, id);
     if (!m) return;
-    const [lists, speak, closed] = await Promise.all([passagesView(id, m.team.id), canSpeak(m.team.id, request.user!.id), gameClosed(id)]);
-    // Признаки «можно сделать» в завершённой игре ложные (решение владельца 03.12, services/gameOpen.ts): иначе на экране кнопки, которые отвечают отказом.
-    if (closed) return { canSpeak: false, speakWhy: err(request, FINISHED_MESSAGE), ...lists };
+    const [lists, speak] = await Promise.all([passagesView(id, m.team.id), canSpeak(m.team.id, request.user!.id)]);
     return { canSpeak: speak.ok, speakWhy: speak.ok ? null : err(request, speak.why), ...lists };
   });
 

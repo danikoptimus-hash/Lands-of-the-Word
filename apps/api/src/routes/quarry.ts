@@ -9,7 +9,6 @@ import { byTask, locked } from "../services/lock.js";
 import { revealNode } from "../services/teamMap.js";
 import { notifyAdmins, notifyTeam } from "../services/notify.js";
 import { err, msg } from "../services/i18n.js";
-import { gameClosed } from "../services/gameOpen.js";
 import { journal, nick } from "../services/journal.js";
 import { gameRules } from "../services/battles.js";
 import { isLeader, requireActiveMember, requireAdmin } from "./teamMap.js";
@@ -62,7 +61,7 @@ export async function quarryRoutes(app: FastifyInstance): Promise<void> {
     return {
       stones: team.stones,
       coastReached: coast,
-      canWork: canWork(m) && !(await gameClosed(id)),
+      canWork: canWork(m),
       members,
       deeds,
       works: works.map((w) => ({ id: w.id, deedId: w.deedId, title: w.deed.title, status: w.status, stones: w.stones, by: nameOf.get(w.byId) ?? "", participants: w.participants.map((u) => nameOf.get(u) ?? "").filter(Boolean), links: w.links, note: w.note, submittedAt: w.submittedAt, decidedAt: w.decidedAt, adminComment: w.adminComment })),

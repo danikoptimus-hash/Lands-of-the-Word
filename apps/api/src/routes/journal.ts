@@ -3,7 +3,6 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireUser } from "../auth.js";
 import { err } from "../services/i18n.js";
-import { gameClosed } from "../services/gameOpen.js";
 import { defineView } from "../services/views.js";
 import { isLeader, requireActiveMember, requireAdmin, requireMember } from "./teamMap.js";
 import { activityBoard, feed, feedOlder, FEED_PAGE, journalTaskIds, personalFeed, seasonBook, serviceStats } from "../services/journal.js";
@@ -97,10 +96,7 @@ export async function journalRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const m = await requireMember(request, reply, id);
     if (!m) return;
-    // Признаки «можно сделать» в завершённой игре ложные (решение владельца 03.12, services/gameOpen.ts): иначе на экране кнопки, которые отвечают отказом.
-    const [teams, closed] = await Promise.all([peaceCached(id, m.team.id), gameClosed(id)]);
-    if (closed) return { canSpeak: false, teams: teams.map((t) => ({ ...t, breakable: false })) };
-    return { canSpeak: isLeader(m) || m.gameRole === "AMBASSADOR", teams };
+    return { canSpeak: isLeader(m) || m.gameRole === "AMBASSADOR", teams: await peaceCached(id, m.team.id) };
   });
   app.post("/api/games/:id/peace", async (request, reply) => {
     const { id } = request.params as { id: string };
