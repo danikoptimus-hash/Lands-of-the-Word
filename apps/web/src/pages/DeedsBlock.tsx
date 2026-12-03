@@ -40,7 +40,7 @@ function withBook(text: string) {
  * «Разбитый корабль» — дела срочных заданий с короткой формой (название, описание, направление, что сдать, груз, срок).
  * Дела Каменоломни — отдельный блок в листе Каменоломни (`mode="quarry"`).
  */
-export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onShowOnMap }: { gameId: string; version?: number; onChange?: () => void; mode?: "roads" | "quarry"; /** «Посмотреть на карте» у стороны человека из списка (просьба владельца 21.10). */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
+export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onShowOnMap, closed = false }: { /** Игра завершена (решение владельца 03.12): список дел только читается — нового дела, правки, дублирования, включения и удаления нет. Сервер отвечает на них отказом «Игра завершена: изменения закрыты». */ closed?: boolean; gameId: string; version?: number; onChange?: () => void; mode?: "roads" | "quarry"; /** «Посмотреть на карте» у стороны человека из списка (просьба владельца 21.10). */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
   type DeedsResp = { deeds: DeedDto[]; directions: string[]; recommendedMin: number };
   const first = ready<DeedsResp>(`/api/games/${gameId}/deeds`);
   const [deeds, setDeeds] = useState<DeedDto[] | null>(first?.deeds ?? null);
@@ -126,11 +126,11 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
       <div className="card-head">
         <h2><span className="ico"><Icon name={inQuarry ? "stone" : "scroll"} /></span>{inQuarry ? t("Дела Каменоломни") : t("Дела")} {shown && <span className="count">{shown.length}</span>}</h2>
         <div className="row">
-          {deeds && deeds.length > 0 && !inWreck && <ActionMenu label={t("Стандартный набор")} items={[
+          {!closed && deeds && deeds.length > 0 && !inWreck && <ActionMenu label={t("Стандартный набор")} items={[
             { label: t("Добавить недостающие из стандартного набора"), icon: "sparkle", onSelect: () => void importDefault("add") },
             { label: t("Заменить список стандартным набором"), icon: "refresh", danger: true, onSelect: () => void importDefault("replace") },
           ]} />}
-          <button type="button" className="sm" onClick={openNew} disabled={!deeds}><Icon name="plus" />{t("Новое дело")}</button>
+          {!closed && <button type="button" className="sm" onClick={openNew} disabled={!deeds}><Icon name="plus" />{t("Новое дело")}</button>}
         </div>
       </div>
       {!inQuarry && <div className="tabs deed-sections mt-2" role="tablist">
@@ -140,13 +140,13 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
       {/* Пояснение — за вопросительным знаком (решение владельца 06.11: «спрятать в вопросительный знак»). */}
       {inWreck && <p className="hint mt-2 with-help"><span>{t("Как это работает")}</span><Help>{t("Дело для разбитого корабля: на карте всех команд у берега появляется корабль с этим заданием, его могут сдать несколько команд, за принятое задание капитан благодарит грузом. Удалите дело — корабль затонет; когда корабль тонет по сроку, дело удаляется само.")}</Help></p>}
       {inQuarry && <p className="hint mt-2">{t("Общие дела всей команды: сдаёт капитан, заместитель или летописец в Каменоломне на карте, всегда доступны. Принятое дело даёт камни, камень мостит одну свободную дорогу — куда, решает команда.")}</p>}
-      {!inQuarry && !inWreck && roads && roads.length > 0 && roads.length < recommended && <p className="note warn"><Icon name="alert" /><span>{t("Рекомендуется не меньше {n} дел, иначе они начнут повторяться.", { n: recommended })}</span></p>}
+      {!closed && !inQuarry && !inWreck && roads && roads.length > 0 && roads.length < recommended && <p className="note warn"><Icon name="alert" /><span>{t("Рекомендуется не меньше {n} дел, иначе они начнут повторяться.", { n: recommended })}</span></p>}
       {loadError ? <ErrorState onRetry={() => void load()} /> : !shown ? <LoadingState /> : shown.length === 0 ? (
         inQuarry
-          ? <EmptyState icon="stone" text={t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={<button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="stone" text={closed ? t("Дел нет.") : t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
           : inWreck
-          ? <EmptyState icon="ship" text={t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={<button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
-          : <EmptyState icon="scroll" text={t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={<button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="ship" text={closed ? t("Дел нет.") : t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={closed ? undefined : <button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
+          : <EmptyState icon="scroll" text={closed ? t("Дел нет.") : t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
       ) : (
         <ul className="list">
           {shown.map((d) => { const open = expanded.has(d.id); return (
@@ -156,22 +156,22 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
                 {d.description && <span className={"deed-desc small" + (open ? " open" : "")}>{withBook(d.description)}</span>}
                 <span className="meta">
                   <span>{PROOF_LABEL[d.proofType]}</span>
-                  {d.siegePoints != null && <span>· {t("осада: {n} б.", { n: d.siegePoints })}</span>}
-                  {!d.quarry && !d.wreck && <span title={t("Вероятность появления на новой дороге")}>· {d.chance}%</span>}
+                  {d.siegePoints != null && <span>{t("осада: {n} б.", { n: d.siegePoints })}</span>}
+                  {!d.quarry && !d.wreck && <span title={t("Вероятность появления на новой дороге")}>{d.chance}%</span>}
                   {/* Две цифры по делу (решение владельца 04.10): сколько таких дел сейчас свободно на картах команд и сколько взято в работу. */}
-                  {!d.quarry && !d.wreck && d.onMap && <span className="on-map" title={t("На картах команд: свободных {a}, в работе {b}", { a: d.onMap.free, b: d.onMap.taken }) + (d.onMap.sea ? ` · ${t("из них в море (корабль у порта): {n}", { n: d.onMap.sea })}` : "")}>· <Icon name="scroll" />{d.onMap.free} <Icon name="user" />{d.onMap.taken}{d.onMap.sea ? <> <Icon name="ship" />{d.onMap.sea}</> : null}</span>}
-                  {d.bookCodes.length > 0 && <span>· <Chip icon="book" title={d.bookCodes.map(bookName).join(", ")}>{plural(d.bookCodes.length, [t("книга"), t("книги"), t("книг")])}</Chip></span>}
+                  {!d.quarry && !d.wreck && d.onMap && <span className="on-map" title={t("На картах команд: свободных {a}, в работе {b}", { a: d.onMap.free, b: d.onMap.taken }) + (d.onMap.sea ? ` · ${t("из них в море (корабль у порта): {n}", { n: d.onMap.sea })}` : "")}><Icon name="scroll" />{d.onMap.free} <Icon name="user" />{d.onMap.taken}{d.onMap.sea ? <> <Icon name="ship" />{d.onMap.sea}</> : null}</span>}
+                  {d.bookCodes.length > 0 && <span><Chip icon="book" title={d.bookCodes.map(bookName).join(", ")}>{plural(d.bookCodes.length, [t("книга"), t("книги"), t("книг")])}</Chip></span>}
                   {/* Направление в списке не показывается (решение владельца 05.10): поле остаётся в форме и в данных. */}
                 </span>
               </div>
               <div className="side">
                 {d.description && <button type="button" className="ghost sm icon deed-chev" onClick={() => toggle(d.id)} aria-expanded={open} aria-label={t("Описание")} title={t("Описание")}><Icon name="chevron-down" /></button>}
-                <button type="button" className="ghost sm icon" onClick={() => openEdit(d)} aria-label={t("Изменить дело")} title={t("Изменить")}><Icon name="edit" /></button>
-                <ActionMenu label={t("Ещё")} items={[
+                {!closed && <button type="button" className="ghost sm icon" onClick={() => openEdit(d)} aria-label={t("Изменить дело")} title={t("Изменить")}><Icon name="edit" /></button>}
+                {!closed && <ActionMenu label={t("Ещё")} items={[
                   { label: t("Дублировать дело"), icon: "copy", onSelect: () => openDuplicate(d) },
                   { label: d.disabled ? t("Включить дело") : t("Выключить дело"), icon: d.disabled ? "check" : "x", onSelect: () => void toggleDisabled(d) },
                   { label: t("Удалить дело"), icon: "trash", danger: true, onSelect: () => void remove(d) },
-                ]} />
+                ]} />}
               </div>
             </li>
           ); })}

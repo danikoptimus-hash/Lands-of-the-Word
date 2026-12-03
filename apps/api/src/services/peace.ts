@@ -25,7 +25,9 @@ export async function peaceBetween(gameId: string, a: string, b: string): Promis
 
 /** Срочные миры, чей срок вышел, кончаются сами: новость всем командам, уведомление обеим сторонам. */
 export async function expirePeaces(gameId?: string): Promise<number> {
-  const rows = await prisma.peace.findMany({ where: { ...(gameId ? { gameId } : {}), status: "ACTIVE", until: { lte: new Date() } }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
+  // Только идущие партии (решение владельца 03.12: в завершённой игре ничего не меняется): раньше обход кончал мир
+  // и в завершённой партии — с записью летописи и уведомлениями её командам.
+  const rows = await prisma.peace.findMany({ where: { ...(gameId ? { gameId } : {}), status: "ACTIVE", until: { lte: new Date() }, game: { status: "ACTIVE" } }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
   for (const p of rows) {
     await prisma.peace.update({ where: { id: p.id }, data: { status: "ENDED", endedAt: p.until } });
     journal(p.gameId, "peace_ended", { everyone: true, teamId: p.fromId, vars: { team: p.from.name, other: p.to.name } });
@@ -148,7 +150,8 @@ export async function closeTrialsForPeace(gameId: string, aId: string, bId: stri
  * Закрывает такие вызовы и осады во всех играх (нужно для партий, где мир заключили до правила 04.10).
  */
 export async function closeTrialsForAllPeaces(log: { info: (o: object, msg: string) => void }): Promise<number> {
-  const peaces = await prisma.peace.findMany({ where: { status: "ACTIVE" }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
+  // Только идущие партии (решение владельца 03.12, services/gameOpen.ts): в завершённой испытания уже сняты концом игры.
+  const peaces = await prisma.peace.findMany({ where: { status: "ACTIVE", game: { status: "ACTIVE" } }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
   let closed = 0;
   for (const p of peaces) {
     const pair = { OR: [{ attackerId: p.fromId, defenderId: p.toId }, { attackerId: p.toId, defenderId: p.fromId }] };

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Picker } from "../components/Picker";
 import { nodePos } from "../lib/hexmap";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BOOKS } from "@lotw/domain";
 import { api, ApiError, apiReady, deedAssignee, deedPriority, forgetReady, prefetch, ready, readyEpoch, setReady, type AwardsDto, type BattleDto, type DailyBirdDto, type EdgeTaskDto, type EdgeTaskStatus, type GameRole, type MapMarkDto, type MyMapDto, type PeaceTeamDto, type StandingsDto, type TeamDto } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -109,6 +109,8 @@ export function finishReasonLabel(reason: string | null): string {
 /** Разделы меню команды (решение владельца 21.09): на главном экране меню — только то, что требует внимания, и значки разделов. Состав, проходы и мир — внутри «Команд»; лента событий называется «Летопись». */
 type MenuView = "home" | "attention" | "deeds" | "battles" | "standings" | "feed" | "service";
 const MENU_VIEWS: readonly MenuView[] = ["attention", "deeds", "battles", "standings", "feed", "service"];
+/** Разделы карты завершённой игры (03.12): только те, что читаются и не предлагают действий. */
+const REVIEW_VIEWS: readonly MenuView[] = ["service", "standings", "feed"];
 /** Поля ответа карты, которые меняются сами по себе и в сравнении «изменилась ли карта» не участвуют: часы сервера и номер версии. */
 const MAP_VOLATILE = ["now", "rev"] as const;
 /**
@@ -189,6 +191,8 @@ export function TeamPage() {
   const [team, setTeam] = useState<TeamDto | null>(() => firstTeams?.teams.find((tm) => tm.members.some((mm) => mm.user.id === user?.id)) ?? firstTeams?.teams[0] ?? null);
   const [isAdmin, setIsAdmin] = useState(firstTeams?.isAdmin ?? false);
   const [map, setMap] = useState<MyMapDto | null>(firstMap);
+  /** Игра завершена: карта команды открывается только для просмотра (решение владельца 03.12). */
+  const finished = map?.status === "FINISHED";
   // Сначала кадр с оболочкой, потом тяжёлая карта (замер 24.10 на телефоне: с готовыми данными карта строилась прямо в
   // нажатии и экран замирал на секунды; оболочка за один кадр возвращает мгновенный отклик, карта приходит следом).
   const [painted, setPainted] = useState(false);
@@ -201,7 +205,7 @@ export function TeamPage() {
   const stormReload = useRef<() => void>(() => {});
   // Часы сервера для шторма — время самого ответа (daytime.now): map.now — момент расчёта карты, а она лежит в памяти
   // сервера до минуты, и шторм начинался бы у части игроков с таким же опозданием.
-  const storm = useStorm(map?.daytime, map?.daytime?.now ?? map?.now, () => stormReload.current());
+  const storm = useStorm(finished ? undefined : map?.daytime, map?.daytime?.now ?? map?.now, () => stormReload.current());
   // Ночь и «задания открыты» считаются на месте по часам сервера: карта по таймеру больше не качается (ревизия, этап 2).
   const dayRules = useDayRules(map?.daytime?.timeZone, map?.daytime?.now ?? map?.now, map?.daytime);
   const stormWas = useRef(storm.active);
@@ -291,6 +295,18 @@ export function TeamPage() {
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [assignBusy, setAssignBusy] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  /**
+   * Карта завершённой игры «только смотреть» (решение владельца 03.12: «должна открыться их карта в команде, в которой они
+   * были последний раз»): открывается кнопкой «К игре» на итогах, в адресе — ?karta=1, чтобы «назад» вёл к итогам.
+   * Дел, вызовов, разведки и меток здесь нет: из разделов остаются те, что только читаются.
+   */
+  const review = finished && searchParams.get("karta") === "1";
+  const navigate = useNavigate();
+  /** Карта открыта кнопкой «К игре» с итогов: в истории есть запись итогов, и «К итогам» — шаг назад по ней (иначе «назад» браузера снова вёл бы в карту). Из книги сезона записи итогов нет — адрес заменяется на месте. */
+  const reviewFromResults = useRef(false);
+  /** Строка «карта только для просмотра» висит несколько секунд после входа в карту и уходит: подписей городов она не закрывает. */
+  const [reviewNote, setReviewNote] = useState(true);
+  useEffect(() => { if (!review) { setReviewNote(true); return; } const tm = setTimeout(() => setReviewNote(false), 6000); return () => clearTimeout(tm); }, [review]);
   const [mapEl, setMapEl] = useState<HTMLDivElement | null>(null);
   // Закрыта ли карта большим листом: слои карты под листом можно не рисовать (lib/mapCover.ts; режим выбирает владелец по образцу).
   useMapCover(mapEl);
@@ -335,6 +351,8 @@ export function TeamPage() {
   /** Положение команд: подробности (испытания, города) раскрыты у одной команды; по умолчанию — у нашей. */
   const [openStanding, setOpenStanding] = useState<string | null>(null);
   const [menuView, setMenuView] = useState<MenuView>(() => { const v = new URLSearchParams(window.location.search).get("view"); return MENU_VIEWS.includes(v as MenuView) ? (v as MenuView) : "home"; });
+  // В завершённой игре открыт может быть только читаемый раздел (из адреса ?view= мог прийти и другой).
+  useEffect(() => { if (review && menuView !== "home" && !REVIEW_VIEWS.includes(menuView)) setMenuView("home"); }, [review, menuView]);
   /**
    * Дело открыто из списка меню (просьба участников 25.10: «посмотрел дело, нажал назад и вернулся в список туда, где листал»):
    * запоминаем раздел и прокрутку меню; закрытие листа дела возвращает в меню на то же место. На компьютере панель и так не закрывается.
@@ -568,7 +586,7 @@ export function TeamPage() {
   // Место высадки выбирает кормчий, капитан и команда советуют (решение владельца 03.10); без кормчего в команде — капитан или заместитель.
   const hasHelmsman = (team?.members ?? []).some((mm) => mm.gameRole === "HELMSMAN");
   const canLand = me?.gameRole === "HELMSMAN" || (isLeader && !hasHelmsman);
-  const task = useMemo(() => (map?.tasks ?? []).find((tk) => tk.id === selectedId) ?? null, [map, selectedId]);
+  const task = useMemo(() => (review ? null : (map?.tasks ?? []).find((tk) => tk.id === selectedId) ?? null), [map, selectedId, review]);
   // Ссылка на дело (решение владельца 14.11): уведомление о поручении ведёт на «…/team?task=…» — открывается карточка именно
   // этого дела, карта показывает его сторону. Параметр сразу убирается из адреса, чтобы дело не открывалось снова.
   // Место в игре — в адрес, без новой записи в истории браузера.
@@ -586,7 +604,7 @@ export function TeamPage() {
   const mapReady = Boolean(map);
   useEffect(() => {
     if (!linkTask || !map) return;
-    if (map.tasks.some((tk) => tk.id === linkTask)) { setSelectedId(linkTask); setBackTo(null); setMenuView("home"); setFrontierKey(null); setFocusTask({ id: linkTask, nonce: Date.now() }); }
+    if (!review && map.tasks.some((tk) => tk.id === linkTask)) { setSelectedId(linkTask); setBackTo(null); setMenuView("home"); setFrontierKey(null); setFocusTask({ id: linkTask, nonce: Date.now() }); }
     const next = new URLSearchParams(searchParams); next.delete("task"); setSearchParams(next, { replace: true });
   }, [linkTask, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const memberName = (userId: string | null) => { const m = team?.members.find((mm) => mm.user.id === userId); return m ? m.user.displayName ?? m.user.nickname : ""; };
@@ -751,7 +769,7 @@ export function TeamPage() {
     );
   }
   const winner = standings?.winnerTeamId ? standings.standings.find((s) => s.teamId === standings.winnerTeamId)?.name ?? "" : "";
-  if (map.status !== "ACTIVE") {
+  if (map.status !== "ACTIVE" && !review) {
     return (
       <main className="container narrow bare">
         <Back to="/" label={t("Мои игры")} />
@@ -761,7 +779,11 @@ export function TeamPage() {
           {map.status === "FINISHED" ? (
             <>
               <p className={"note mt-3 " + (winner ? "ok" : "")}><Icon name="trophy" /><span>{winner ? <>{t("Победила команда")} <strong>«{winner}»</strong></> : t("Победитель не определён")} · {finishReasonLabel(standings?.finishReason ?? null)}{standings?.finishedAt ? ` · ${fmtDate(standings.finishedAt)}` : ""}</span></p>
-              <div className="actions"><Link className="btn secondary" to={`/games/${id}/book`}><Icon name="book" />{t("Книга сезона")}</Link></div>
+              {/* «К игре» — единственное главное действие итогов (решение владельца 03.12): открывает карту команды, в которой игрок был последний раз; «Книга сезона» — второе, не залитое. */}
+              <div className="actions">
+                <button type="button" className="block" onClick={() => { reviewFromResults.current = true; setSearchParams((cur) => { const next = new URLSearchParams(cur); next.set("karta", "1"); return next; }); }}><Icon name="map" />{t("К игре")}</button>
+                <Link className="btn secondary" to={`/games/${id}/book`}><Icon name="book" />{t("Книга сезона")}</Link>
+              </div>
             </>
           ) : (
             <>
@@ -934,7 +956,13 @@ export function TeamPage() {
   // Порядок плиток дока (решение владельца 30.10, слева направо): внимание, испытания, служение, команды, летопись, дела.
   // Колокольчик «Внимание» — в шапке карты, в панели остаются пять разделов в прежнем порядке (решение владельца 15.11).
   const DOCK_ORDER: MenuView[] = ["battles", "service", "standings", "feed", "deeds"];
-  const dockItems = DOCK_ORDER.map((k) => MENU_ITEMS.find((m) => m.key === k)!);
+  const dockItems = DOCK_ORDER.filter((k) => !review || REVIEW_VIEWS.includes(k)).map((k) => MENU_ITEMS.find((m) => m.key === k)!);
+  /** Назад к итогам из карты завершённой игры: закрывает листы и убирает ?karta= из адреса (запись истории та же, что открывала карту). */
+  const leaveReview = () => {
+    setMenuView("home"); setCityKey(null); setSelectedId(null); setHistoryAt(null);
+    if (reviewFromResults.current) { reviewFromResults.current = false; navigate(-1); return; }
+    setSearchParams((cur) => { const next = new URLSearchParams(cur); next.delete("karta"); next.delete("view"); next.delete("city"); return next; }, { replace: true });
+  };
   /** Плашка серии и праздник рубежа открывают «Моё служение» на вкладке «Награды» (кнопки наград над картой нет — решение владельца 30.10). */
   const openAwards = () => { setMenu(true); setMenuView("service"); setServiceTab("awards"); setSelectedId(null); };
 
@@ -1150,14 +1178,14 @@ export function TeamPage() {
                 empty={t("Наград пока нет.")}
                 rows={awards.teams.map((tm) => ({ key: tm.id, name: tm.name, awards: tm.awards, me: tm.id === awards.teamId, tag: tm.id === awards.teamId ? t("ваша команда") : tm.out ? t("выбыла") : undefined, muted: tm.out, who: <TeamAvatar name={tm.name} color={tm.color} avatarId={tm.avatarId} size="sm" title={tm.name} teamId={tm.id} /> }))} />
             </>))}
-            {standingsTab === "rating" && <StandingsList standings={standings} teamId={team.id} open={openStanding} setOpen={setOpenStanding} peace={peace} roster={<Roster onShowOnMap={showOnMap} embedded team={team} isCaptain={isCaptain} onRole={setGameRole} onDeputy={setDeputy} />} />}
+            {standingsTab === "rating" && <StandingsList standings={standings} teamId={team.id} open={openStanding} setOpen={setOpenStanding} peace={review ? null : peace} roster={<Roster onShowOnMap={review ? undefined : showOnMap} embedded team={team} isCaptain={isCaptain && !review} onRole={setGameRole} onDeputy={setDeputy} />} />}
 
             </section>
           )}
           {/* Проходов в «Командах» больше нет (решение владельца 15.11): запросы через наш город — в профиле этого города, раздел
               «Проходы»; наши запросы — в чужом городе, раздел «Проход»; счёт запросов между командами — в профиле команды. */}
-          {menuView === "standings" && standingsTab === "rating" && me?.gameRole === "AMBASSADOR" && <TradesSection gameId={id} onChanged={() => { void loadMap(); void loadStandings(); }} />}
-          {menuView === "feed" && <FeedSection gameId={id} version={feedVersion} onOpenTask={(tid) => { if (map.tasks.some((tk) => tk.id === tid)) showOnMap(tid); else notify(t("Дело уже не на карте"), "info"); }} />}
+          {menuView === "standings" && standingsTab === "rating" && !review && me?.gameRole === "AMBASSADOR" && <TradesSection gameId={id} onChanged={() => { void loadMap(); void loadStandings(); }} />}
+          {menuView === "feed" && <FeedSection gameId={id} version={feedVersion} onOpenTask={review ? undefined : (tid) => { if (map.tasks.some((tk) => tk.id === tid)) showOnMap(tid); else notify(t("Дело уже не на карте"), "info"); }} />}
           {menuView === "service" && <MyServiceSection gameId={id} version={feedVersion} awards={awards} tab={serviceTab} />}
           </div>
         </aside>
@@ -1176,13 +1204,17 @@ export function TeamPage() {
             <Link to="/" className="secondary icon hud-btn storm-back" aria-label={t("Мои игры")} title={t("Мои игры")}><Icon name="back" /></Link>
           </>
         ) : (
+        review ? (
+          /* Завершённая игра: карта как в последний момент, без дел, меток, разведки и высадки — города открываются только для просмотра. */
+          <TeamMap myId={user?.id} rememberView={id} map={shownMap ?? map} bird={null} teamIndex={team.index} selectedTaskId={null} onSelect={NOOP} onSelectCity={mapOn.city} storm={storm} />
+        ) : (
         <TeamMap myId={user?.id} rememberView={id} map={shownMap ?? map} bird={historyAt ? null : bird} teamIndex={team.index} selectedTaskId={selectedId} onSelect={mapOn.select} onSelectCity={mapOn.city} focusTask={focusTask} storm={storm}
           landing={landing} onLand={mapOn.land}
           onMark={mapOn.mark} onMarkTap={mapOn.markTap}
           onFrontierTap={/* серые точки края тумана видит только разведчик (решение владельца 05.10): остальным они не нужны и мешают */ me?.gameRole === "SCOUT" ? mapOn.frontier : undefined}
           onSelectQuarry={mapOn.quarry}
           onSelectWreck={mapOn.wreck} />
-        )}
+        ))}
         {quarryOpen && <QuarrySheet gameId={id} container={mapEl} onClose={() => setQuarryOpen(false)} />}
         {wreckId && !storm.active && (() => {
           const w = (map.wrecks ?? []).find((x) => x.id === wreckId);
@@ -1207,23 +1239,30 @@ export function TeamPage() {
           </div>
         )}
         <div className="hud-left">
-          <Link to="/" className="btn secondary icon hud-btn" aria-label={t("Мои игры")} title={t("Мои игры")}><Icon name="back" /></Link>
+          {review
+            ? <button type="button" className="btn secondary icon hud-btn" aria-label={t("К итогам")} title={t("К итогам")} onClick={leaveReview}><Icon name="back" /></button>
+            : <Link to="/" className="btn secondary icon hud-btn" aria-label={t("Мои игры")} title={t("Мои игры")}><Icon name="back" /></Link>}
           {/* Кнопка команды открывает профиль команды; маленькая стрелка показывает, что она нажимается (решение владельца 15.11). */}
+          {/* В завершённой игре профиль команды с приглашением, сменой герба и миром не нужен: название — просто подпись. */}
+          {review ? (
+            <div className="hud-team" style={{ pointerEvents: "none" }}><TeamAvatar name={team.name} color={team.color} avatarId={team.avatarId} zoom={false} /><span className="name">{team.name}</span></div>
+          ) : (
           <button type="button" className="hud-team" aria-label={team.name} onClick={() => setProfileTeam({ id: team.id, name: team.name, color: team.color, avatarId: team.avatarId })}>
             <TeamAvatar name={team.name} color={team.color} avatarId={team.avatarId} zoom={false} /><span className="name">{team.name}</span><Icon name="chevron" className="go" />
           </button>
+          )}
           {/* Время суток (решение владельца 03.10): ночью только карта, утром отправляют вызов — подсказка у названия команды. */}
           {/* Время суток в шапке — только на компьютере, плашкой с текстом. На телефоне знака ночи и дня в шапке нет (решение
               владельца 15.11: «убрать вообще оттуда значок ночи и дня, тем более наползают друг на друга»): ночь видна по карте,
               а что сейчас нельзя сделать, говорит подсказка у кнопки. */}
-          {wide && phase === "night" && <span className="hud-tod night" title={t("Ночь: города спят, дела и испытания ждут утра")}><Icon name="moon" />{t("Ночь до 7:00")}</span>}
-          {wide && phase === "morning" && <span className="hud-tod morning" title={t("Утро: вызов на город отправляют на проверку до 9:00")}><Icon name="sun" />{t("Утро до 9:00")}</span>}
+          {wide && !review && phase === "night" && <span className="hud-tod night" title={t("Ночь: города спят, дела и испытания ждут утра")}><Icon name="moon" />{t("Ночь до 7:00")}</span>}
+          {wide && !review && phase === "morning" && <span className="hud-tod morning" title={t("Утро: вызов на город отправляют на проверку до 9:00")}><Icon name="sun" />{t("Утро до 9:00")}</span>}
         </div>
         {/* Серия дней (решение владельца 29.10): плашка при заходе раз в игровые сутки; в день рубежа — праздник со значком. */}
-        {streakShow && awards && !milestone && !selectedId && <StreakBanner streak={awards.streak} celebrate={streakLit} onOpen={() => { closeStreak(); openAwards(); }} onClose={closeStreak} />}
+        {!review && streakShow && awards && !milestone && !selectedId && <StreakBanner streak={awards.streak} celebrate={streakLit} onOpen={() => { closeStreak(); openAwards(); }} onClose={closeStreak} />}
         {/* Огонёк серии в шапке карты (решение владельца 31.10): горит, если сегодняшний день засчитан; нажатие открывает награды. */}
         {/* Колокольчик «Внимание» — в шапке, прозрачный, как остальные кнопки над картой (решение владельца 15.11); число — сколько ждёт действия. */}
-        <div className="hud-right">
+        {!review && <div className="hud-right">
           <button type="button" className={"btn secondary icon hud-btn hud-bell" + (menuView === "attention" ? " on" : "")} aria-pressed={menuView === "attention"} aria-label={attention > 0 ? t("Внимание: {n}", { n: attention }) : t("Внимание")} title={t("Внимание")} onClick={() => { if (menuView === "attention") closeMenu(); else openView("attention"); }}>
             <Icon name="bell" />{attention > 0 && <span className="count-chip hot">{attention}</span>}
           </button>
@@ -1232,9 +1271,9 @@ export function TeamPage() {
               <FlameIcon lit={awards.streak.today} size="sm" /><b>{awards.streak.current}</b>
             </button>
           )}
-        </div>
-        {milestone && <MilestoneCard code={milestone} onOpen={() => { closeMilestone(); openAwards(); }} onClose={closeMilestone} />}
-        {standings?.status === "FINISHED" && (
+        </div>}
+        {!review && milestone && <MilestoneCard code={milestone} onOpen={() => { closeMilestone(); openAwards(); }} onClose={closeMilestone} />}
+        {review ? (reviewNote && <div className="finish-banner review-note" role="status"><span>{t("Игра завершена — карта только для просмотра")}</span></div>) : standings?.status === "FINISHED" && (
           <div className="finish-banner" role="status"><Icon name="trophy" /><span>{winner ? t("Игра завершена: победила «{team}»", { team: winner }) : t("Игра завершена")}</span></div>
         )}
 
@@ -1291,7 +1330,7 @@ export function TeamPage() {
             </Sheet>
           );
         })()}
-        {cityKey && <CityPopup key={cityKey} gameId={id} nodeKey={cityKey} teamId={team.id} preview={cityPreview} passages={passages} onTrade={me?.gameRole === "AMBASSADOR" && map.status === "ACTIVE" ? () => setTradeCity(cityKey) : undefined} isCaptain={isCaptain || me?.role === "DEPUTY"} canAlly={isLeader || me?.gameRole === "AMBASSADOR"} members={forMembers} meId={user?.id} canFor={canMarkFor} version={cityVersion} container={mapEl} onClose={() => setCityKey(null)} onChanged={() => { void loadMap(); void loadBattles(); void loadPassages(); }} />}
+        {cityKey && <CityPopup key={cityKey} readOnly={review} gameId={id} nodeKey={cityKey} teamId={team.id} preview={cityPreview} passages={passages} onTrade={me?.gameRole === "AMBASSADOR" && map.status === "ACTIVE" ? () => setTradeCity(cityKey) : undefined} isCaptain={isCaptain || me?.role === "DEPUTY"} canAlly={isLeader || me?.gameRole === "AMBASSADOR"} members={forMembers} meId={user?.id} canFor={canMarkFor} version={cityVersion} container={mapEl} onClose={() => setCityKey(null)} onChanged={() => { void loadMap(); void loadBattles(); void loadPassages(); }} />}
         {tradeCity && <TradeProposeSheet gameId={id} offerKey={tradeCity} container={mapEl} onClose={() => setTradeCity(null)} onDone={() => { void loadMap(); void loadStandings(); }} />}
 
         {task && (() => {

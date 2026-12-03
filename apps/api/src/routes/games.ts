@@ -16,6 +16,7 @@ import { ensureFrontier } from "../services/teamMap.js";
 import { assignRecipients, ensureCityCodes } from "../services/recipients.js";
 import { rulesOf, rulesPatchSchema } from "../services/rules.js";
 import { adminOrObserver, isObserver } from "../services/access.js";
+import { markGameClosed } from "../services/gameOpen.js";
 
 const createBody = z.object({
   name: z.string().trim().min(2).max(80),
@@ -148,7 +149,7 @@ export async function gameRoutes(app: FastifyInstance): Promise<void> {
     if (game.status === "ACTIVE") return reply.code(409).send({ error: "conflict", message: err(request, "Идущую игру удалить нельзя: сначала завершите её") });
     // Завершённая игра — история участников: летопись, награды, города (решение владельца 03.11: «если админ удаляет
     // завершённую игру, у участников она остаётся»). Удаляется только для администраторов; черновик стирается целиком.
-    if (game.status === "FINISHED") await prisma.game.update({ where: { id }, data: { deletedAt: new Date() } });
+    if (game.status === "FINISHED") { await prisma.game.update({ where: { id }, data: { deletedAt: new Date() } }); markGameClosed(id); }
     else await prisma.game.delete({ where: { id } });
     return reply.code(204).send();
   });

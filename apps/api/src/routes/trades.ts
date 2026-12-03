@@ -9,6 +9,7 @@ import { transferCity } from "../services/siege.js";
 import { bookWords } from "../services/bookWords.js";
 import { notifyTeam } from "../services/notify.js";
 import { err, msg } from "../services/i18n.js";
+import { gameClosed } from "../services/gameOpen.js";
 import { journal } from "../services/journal.js";
 import { moveWallWithCity, wallOf, wallsOf } from "../services/wall.js";
 import { BOOKS } from "@lotw/domain";
@@ -114,7 +115,7 @@ export async function tradeRoutes(app: FastifyInstance): Promise<void> {
       myCities.push({ nodeKey: c.nodeKey, bookCode: code, bookName: BOOK_NAME.get(code) ?? "?", words: await bookWords(code), capital: c.isCapital || c.secondCapital, reason, wall: walls.get(c.nodeKey)! });
     }
     const teams = await prisma.team.findMany({ where: { gameId: id, NOT: { id: m.team.id }, status: { not: "defeated" } }, select: { id: true, name: true, color: true, avatarId: true }, orderBy: { index: "asc" } });
-    return { canTrade: m.gameRole === "AMBASSADOR", teams, myCities, trades: await Promise.all([...active, ...closed].map((t) => tradeView(id, m.team.id, t))) };
+    return { canTrade: m.gameRole === "AMBASSADOR" && !(await gameClosed(id)), teams, myCities, trades: await Promise.all([...active, ...closed].map((t) => tradeView(id, m.team.id, t))) };
   });
 
   /** Посол выставляет свой город другой команде. */
