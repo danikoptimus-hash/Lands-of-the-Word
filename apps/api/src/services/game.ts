@@ -74,6 +74,10 @@ export async function leader(gameId: string): Promise<Standing | null> {
 export async function finishGame(gameId: string, reason: "last_team" | "time_limit" | "manual", winnerTeamId: string | null): Promise<void> {
   const game = await prisma.game.findUnique({ where: { id: gameId }, select: { status: true, name: true } });
   if (!game || game.status !== "ACTIVE") return;
+  // Последний пересчёт наград — пока партия идёт: после конца пересчёт ничего не пишет (решение владельца 03.12,
+  // services/gameOpen.ts), а награды за сделанное до конца не должны потеряться из-за отложенного пересчёта.
+  const { recomputeAwards } = await import("./awards.js");
+  await recomputeAwards(gameId).catch(() => 0);
   const now = new Date();
   // Завершает только идущую игру: обход сроков и кнопка администратора в одну секунду не завершают её дважды
   // (с празднованием победы, 26.11, у партии появился второй срок, и такие встречи стали вероятнее).

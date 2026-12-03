@@ -38,7 +38,9 @@ const view = (r: { id: string; nodeKey: string; message: string; answer: string;
 
 /** Просроченные запросы (3 дня без ответа) — отказ. */
 export async function expirePassages(gameId?: string): Promise<void> {
-  const rows = await prisma.passageRequest.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", expiresAt: { lt: new Date() } } });
+  // Только идущие партии (решение владельца 03.12: в завершённой игре ничего не меняется и игрокам не уходят известия): раньше запрос
+  // истекал и после конца — запись passage_expired и уведомление «можно запросить снова».
+  const rows = await prisma.passageRequest.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", expiresAt: { lt: new Date() }, requester: { game: { status: "ACTIVE" } } } });
   for (const r of rows) {
     await prisma.passageRequest.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
     publish(r.gameId, { type: "map", teamId: r.requesterId });

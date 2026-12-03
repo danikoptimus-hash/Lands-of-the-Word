@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Picker } from "../components/Picker";
 import { nodePos } from "../lib/hexmap";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BOOKS } from "@lotw/domain";
 import { api, ApiError, apiReady, deedAssignee, deedPriority, forgetReady, prefetch, ready, readyEpoch, setReady, type AwardsDto, type BattleDto, type DailyBirdDto, type EdgeTaskDto, type EdgeTaskStatus, type GameRole, type MapMarkDto, type MyMapDto, type PeaceTeamDto, type StandingsDto, type TeamDto } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -301,6 +301,9 @@ export function TeamPage() {
    * Дел, вызовов, разведки и меток здесь нет: из разделов остаются те, что только читаются.
    */
   const review = finished && searchParams.get("karta") === "1";
+  const navigate = useNavigate();
+  /** Карта открыта кнопкой «К игре» с итогов: в истории есть запись итогов, и «К итогам» — шаг назад по ней (иначе «назад» браузера снова вёл бы в карту). Из книги сезона записи итогов нет — адрес заменяется на месте. */
+  const reviewFromResults = useRef(false);
   const [mapEl, setMapEl] = useState<HTMLDivElement | null>(null);
   // Закрыта ли карта большим листом: слои карты под листом можно не рисовать (lib/mapCover.ts; режим выбирает владелец по образцу).
   useMapCover(mapEl);
@@ -775,7 +778,7 @@ export function TeamPage() {
               <p className={"note mt-3 " + (winner ? "ok" : "")}><Icon name="trophy" /><span>{winner ? <>{t("Победила команда")} <strong>«{winner}»</strong></> : t("Победитель не определён")} · {finishReasonLabel(standings?.finishReason ?? null)}{standings?.finishedAt ? ` · ${fmtDate(standings.finishedAt)}` : ""}</span></p>
               {/* «К игре» — единственное главное действие итогов (решение владельца 03.12): открывает карту команды, в которой игрок был последний раз; «Книга сезона» — второе, не залитое. */}
               <div className="actions">
-                <button type="button" className="block" onClick={() => setSearchParams((cur) => { const next = new URLSearchParams(cur); next.set("karta", "1"); return next; })}><Icon name="map" />{t("К игре")}</button>
+                <button type="button" className="block" onClick={() => { reviewFromResults.current = true; setSearchParams((cur) => { const next = new URLSearchParams(cur); next.set("karta", "1"); return next; }); }}><Icon name="map" />{t("К игре")}</button>
                 <Link className="btn secondary" to={`/games/${id}/book`}><Icon name="book" />{t("Книга сезона")}</Link>
               </div>
             </>
@@ -954,7 +957,8 @@ export function TeamPage() {
   /** Назад к итогам из карты завершённой игры: закрывает листы и убирает ?karta= из адреса (запись истории та же, что открывала карту). */
   const leaveReview = () => {
     setMenuView("home"); setCityKey(null); setSelectedId(null); setHistoryAt(null);
-    setSearchParams((cur) => { const next = new URLSearchParams(cur); next.delete("karta"); next.delete("view"); next.delete("city"); return next; });
+    if (reviewFromResults.current) { reviewFromResults.current = false; navigate(-1); return; }
+    setSearchParams((cur) => { const next = new URLSearchParams(cur); next.delete("karta"); next.delete("view"); next.delete("city"); return next; }, { replace: true });
   };
   /** Плашка серии и праздник рубежа открывают «Моё служение» на вкладке «Награды» (кнопки наград над картой нет — решение владельца 30.10). */
   const openAwards = () => { setMenu(true); setMenuView("service"); setServiceTab("awards"); setSelectedId(null); };
