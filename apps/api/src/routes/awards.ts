@@ -3,6 +3,7 @@ import { byPerson, personalGrants, pickMembership } from "../services/membership
 import { prisma } from "../db.js";
 import { requireUser } from "../auth.js";
 import { err } from "../services/i18n.js";
+import { gameClosed } from "../services/gameOpen.js";
 import { requireAdmin, requireMember } from "./teamMap.js";
 import { adminOrObserver } from "../services/access.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -99,7 +100,9 @@ export async function awardRoutes(app: FastifyInstance) {
       prisma.passageRequest.count({ where: { gameId: id, requesterId: teamId, ownerId: mine.team.id } }),
       prisma.passageRequest.count({ where: { gameId: id, requesterId: mine.team.id, ownerId: teamId } }),
     ]).then(([fromThem, fromUs]) => ({ fromThem, fromUs })) : null;
-    return { team, awards: summarize(rows), canEdit, canInvite, passages };
+    // Признаки «можно сделать» в завершённой игре ложные (решение владельца 03.12, services/gameOpen.ts): иначе на экране кнопки, которые отвечают отказом.
+    const open = !(await gameClosed(id));
+    return { team, awards: summarize(rows), canEdit: canEdit && open, canInvite: canInvite && open, passages };
   });
 
   /** Карточка участника: видна любому участнику игры. Ник — игровой (как в списках команды), без почты. */

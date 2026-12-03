@@ -105,7 +105,9 @@ export async function sinkWreck(gameId: string, where: { wreckId?: string; deedI
  * как при снятом флажке. Зовётся из общего обхода раз в минуту.
  */
 export async function sinkDueWrecks(gameId?: string, now = new Date()): Promise<void> {
-  const due = await prisma.wreck.findMany({ where: { ...(gameId ? { gameId } : {}), closedAt: null, sinkAt: { lte: now } }, select: { id: true, gameId: true, deedId: true } });
+  // Только идущие партии (решение владельца 03.12: в завершённой игре ничего не меняется и игрокам не уходят известия): раньше корабль
+  // тонул и после конца — дело удалялось, wreck_sunk в летописи, ждущие сдачи отклонялись с уведомлениями.
+  const due = await prisma.wreck.findMany({ where: { ...(gameId ? { gameId } : {}), closedAt: null, sinkAt: { lte: now }, game: { status: "ACTIVE" } }, select: { id: true, gameId: true, deedId: true } });
   for (const w of due) {
     await sinkWreck(w.gameId, { wreckId: w.id });
     // Корабль утонул по сроку — дело удаляется само (решение владельца 06.11); строка корабля остаётся с названием для истории.

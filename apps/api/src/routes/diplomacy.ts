@@ -11,6 +11,7 @@ import { ensureFrontier, isSeaKey } from "../services/teamMap.js";
 import { days, rulesOf } from "../services/rules.js";
 import { notifyTeam } from "../services/notify.js";
 import { err, fmtDay, msg, toLocale } from "../services/i18n.js";
+import { FINISHED_MESSAGE, gameClosed } from "../services/gameOpen.js";
 import { loadBook, verseText, formatRange, parseDistrictRange } from "../services/bible.js";
 import { chiasmHint, hintLimit, loadCityContent } from "../services/cities.js";
 import { BOOKS, hexCorners, parseVertexKey, vertexHexes, vertexKey } from "@lotw/domain";
@@ -37,7 +38,9 @@ const view = (r: { id: string; nodeKey: string; message: string; answer: string;
 
 /** Просроченные запросы (3 дня без ответа) — отказ. */
 export async function expirePassages(gameId?: string): Promise<void> {
-  const rows = await prisma.passageRequest.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", expiresAt: { lt: new Date() } } });
+  // Только идущие партии (решение владельца 03.12: в завершённой игре ничего не меняется и игрокам не уходят известия): раньше запрос
+  // истекал и после конца — запись passage_expired и уведомление «можно запросить снова».
+  const rows = await prisma.passageRequest.findMany({ where: { ...(gameId ? { gameId } : {}), status: "PENDING", expiresAt: { lt: new Date() }, requester: { game: { status: "ACTIVE" } } } });
   for (const r of rows) {
     await prisma.passageRequest.update({ where: { id: r.id }, data: { status: "EXPIRED", decidedAt: new Date() } });
     publish(r.gameId, { type: "map", teamId: r.requesterId });
@@ -114,7 +117,9 @@ export async function diplomacyRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const m = await requireMember(request, reply, id);
     if (!m) return;
-    const [lists, speak] = await Promise.all([passagesView(id, m.team.id), canSpeak(m.team.id, request.user!.id)]);
+    const [lists, speak, closed] = await Promise.all([passagesView(id, m.team.id), canSpeak(m.team.id, request.user!.id), gameClosed(id)]);
+    // Признаки «можно сделать» в завершённой игре ложные (решение владельца 03.12, services/gameOpen.ts): иначе на экране кнопки, которые отвечают отказом.
+    if (closed) return { canSpeak: false, speakWhy: err(request, FINISHED_MESSAGE), ...lists };
     return { canSpeak: speak.ok, speakWhy: speak.ok ? null : err(request, speak.why), ...lists };
   });
 

@@ -350,4 +350,5 @@ export const ADMIN: Record<string, string> = {
   "Разбитый бурей корабль: груз — {s} тёсаных камней или {b} блоков для стен (50/50 при приёме).": "A storm-wrecked ship: cargo — {s} hewn stones or {b} wall blocks (50/50 on acceptance).",
   "Выручили команд: {n}": "Teams that helped: {n}",
   "К проверке": "To review",
+  "Дел нет.": "No deeds.",
 };
