@@ -7,6 +7,7 @@ import { msg, type Locale } from "./i18n.js";
 import { BOOKS } from "@lotw/domain";
 import { journal } from "./journal.js";
 import { withLock } from "./lock.js";
+import { markGameClosed } from "./gameOpen.js";
 import { rulesOf } from "./rules.js";
 import { gameEndMs, VICTORY_MS } from "./defeat.js";
 
@@ -85,6 +86,8 @@ export async function finishGame(gameId: string, reason: "last_team" | "time_lim
     return true;
   });
   if (!done) return;
+  // Завершённая партия закрыта для изменений сразу (решение владельца 03.12, services/gameOpen.ts).
+  markGameClosed(gameId);
   await purgeRecipients(gameId);
   await purgePeople(gameId);
   publish(gameId, { type: "game" });

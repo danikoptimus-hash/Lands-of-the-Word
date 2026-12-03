@@ -25,12 +25,38 @@ export const OPEN_AFTER_FINISH: ReadonlySet<string> = new Set([
   "PATCH /api/games/:id/teams/:teamId",
   // Личная отметка участника «прочитано» в «Внимании» — не содержимое партии.
   "POST /api/games/:id/attention/seen",
+  // Обращение в поддержку — письмо платформе, не содержимое партии (ответ главной сессии 03.12).
+  "POST /api/games/:id/support",
 ]);
+
+/**
+ * Статус партии в памяти процесса: проверка не ходит в базу на каждое действие (владелец 03.12 жалуется, что игра стала
+ * тормозить). Завершённая или удалённая партия запоминается насовсем — состояние конечное. Открытая — на минуту, на
+ * случай правки базы в обход игры; партию в этом процессе закрывают только `finishGame` и удаление — они отмечают её
+ * сразу (`markGameClosed`), так что окна после конца игры нет. Приложение — один процесс (как замок services/lock.ts).
+ */
+const OPEN_TTL_MS = 60_000, MAX_OPEN = 500;
+const closedGames = new Set<string>();
+const openGames = new Map<string, number>();
+
+/** Партия закрыта: отметить сразу, без ожидания памяти (finishGame, удаление завершённой игры). */
+export function markGameClosed(gameId: string): void {
+  closedGames.add(gameId);
+  openGames.delete(gameId);
+}
 
 /** Партия завершена или удалена (удалить можно только завершённую). Несуществующая — не «закрыта»: 404 даст маршрут. */
 export async function gameClosed(gameId: string): Promise<boolean> {
+  if (closedGames.has(gameId)) return true;
+  const at = openGames.get(gameId);
+  if (at !== undefined && Date.now() - at < OPEN_TTL_MS) return false;
   const g = await prisma.game.findUnique({ where: { id: gameId }, select: { status: true, deletedAt: true } });
-  return g != null && (g.status === "FINISHED" || g.deletedAt != null);
+  if (!g) { openGames.delete(gameId); return false; }
+  if (closedGames.has(gameId)) return true; // закрыли, пока шло чтение
+  if (g.status === "FINISHED" || g.deletedAt != null) { markGameClosed(gameId); return true; }
+  openGames.set(gameId, Date.now());
+  if (openGames.size > MAX_OPEN) { const oldest = openGames.keys().next().value; if (oldest !== undefined) openGames.delete(oldest); }
+  return false;
 }
 
 /** Ответ 409 `finished`, если партия закрыта. true — ответ уже отправлен, маршрут дальше не идёт. */

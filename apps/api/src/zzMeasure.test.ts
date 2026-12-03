@@ -44,7 +44,10 @@ afterAll(async () => {
 });
 
 it("замер запросов", async () => {
-  const open = await prisma.teamEdgeTask.findMany({ where: { gameId, teamId: team1, status: "OPEN", sea: false }, take: 4 });
+  const mine = await prisma.teamEdgeTask.findMany({ where: { gameId, teamId: team1, status: "OPEN", sea: false }, take: 2 });
+  const others = await prisma.teamEdgeTask.findMany({ where: { gameId, NOT: { teamId: team1 }, status: "OPEN", sea: false }, take: 2 });
+  const open = [...mine, ...others];
+  console.log("ZAMER tasks", mine.length, others.length);
   const cap1Id = (await prisma.user.findUniqueOrThrow({ where: { nickname: nicks.cap1 } })).id;
   const out: Record<string, number[]> = { take: [], release: [], decide: [] };
   for (let i = 0; i < 2; i++) {

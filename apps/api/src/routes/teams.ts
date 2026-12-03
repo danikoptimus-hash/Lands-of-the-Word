@@ -13,6 +13,7 @@ import { days, rulesOf } from "../services/rules.js";
 import { journal, nick, ROLE_RU } from "../services/journal.js";
 import { adminOrObserver } from "../services/access.js";
 import { defineView } from "../services/views.js";
+import { refuseClosedGame } from "../services/gameOpen.js";
 
 export const TEAM_COLORS = ["#A9553A", "#4F7C99", "#7D8B4E", "#8E5A9E", "#C48A3F", "#3B6E6E", "#B5473F", "#5C6E91", "#8A7A2E", "#6E4B8E", "#2F7F6F", "#9C5A2E"];
 
@@ -317,6 +318,9 @@ export async function teamRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(201).send({ admin: true, gameId: invite.gameId });
     }
     if (!invite.teamId) return reply.code(404).send({ error: "not_found", message: err(request, "Приглашение не найдено или истекло") });
+    // В завершённую игру по приглашению не вступают (решение владельца 03.12, services/gameOpen.ts); путь без id игры,
+    // поэтому общий хук его не видит. Приглашение в администраторы выше — список администраторов, он открыт.
+    if (await refuseClosedGame(request, reply, invite.gameId)) return;
     const mine = await prisma.membership.findMany({ where: { userId: request.user!.id, team: { gameId: invite.gameId } }, include: { team: { select: { status: true } } } });
     if (mine.some((m) => m.teamId === invite.teamId)) return reply.code(409).send({ error: "conflict", message: err(request, "Вы уже в этой команде") });
     if (mine.some((m) => m.team.status !== "defeated")) return reply.code(409).send({ error: "conflict", message: err(request, "Вы уже состоите в команде этой игры") });
