@@ -150,7 +150,8 @@ export async function closeTrialsForPeace(gameId: string, aId: string, bId: stri
  * Закрывает такие вызовы и осады во всех играх (нужно для партий, где мир заключили до правила 04.10).
  */
 export async function closeTrialsForAllPeaces(log: { info: (o: object, msg: string) => void }): Promise<number> {
-  const peaces = await prisma.peace.findMany({ where: { status: "ACTIVE" }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
+  // Только идущие партии (решение владельца 03.12, services/gameOpen.ts): в завершённой испытания уже сняты концом игры.
+  const peaces = await prisma.peace.findMany({ where: { status: "ACTIVE", game: { status: "ACTIVE" } }, include: { from: { select: { name: true } }, to: { select: { name: true } } } });
   let closed = 0;
   for (const p of peaces) {
     const pair = { OR: [{ attackerId: p.fromId, defenderId: p.toId }, { attackerId: p.toId, defenderId: p.fromId }] };

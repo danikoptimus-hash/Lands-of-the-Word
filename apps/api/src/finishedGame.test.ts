@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { prisma } from "./db.js";
 import { expirePeaces } from "./services/peace.js";
+import { expirePassages } from "./routes/diplomacy.js";
+import { sinkDueWrecks } from "./services/wrecks.js";
 import { gameClosed, statusReads } from "./services/gameOpen.js";
 import { expireVisits } from "./services/visits.js";
 import { cleanupFixtures, readyForStart, registerVerified, setGamePhase } from "./testAuth.js";
@@ -24,7 +26,7 @@ const register = async (nickname: string) => (await registerVerified(app, { nick
 const deedPayload = (title: string) => ({ title, description: "Проверка", direction: "Молитва", proofType: "REPORT", canRepeat: true, bookCodes: [], chance: 60 });
 
 let gameId = "", draftId = "", team1 = "", team2 = "", m1Id = "", deedId = "", personId = "", inviteToken = "", openTaskId = "";
-const ids = { submitted: "", quarry: "", wreckWork: "", visit: "", wall: "", battle: "", entry: "", cityKey: "" };
+const ids = { submitted: "", quarry: "", wreckWork: "", visit: "", wall: "", battle: "", entry: "", cityKey: "", passage: "", wreck: "" };
 
 /** Всё, что изменяющие маршруты администратора и участников могли бы тронуть. */
 async function snapshot() {
@@ -116,6 +118,32 @@ describe("завершённая игра закрыта для изменени
     ids.battle = battle.id;
     ids.entry = (await prisma.battleEntry.create({ data: { battleId: battle.id, side: "ATTACK", teamId: team1, userId: cap1Id, startIdx: 0, endIdx: 4 } })).id;
 
+    // Признаки «можно сделать» в идущей партии — как раньше: капитан правит герб и говорит за команду, администратор
+    // приглашает, капитан сдаёт общее дело и ведёт стену своего города; вызов не закрыт словами о конце игры.
+    const gg = `/api/games/${gameId}`;
+    expect((await get(`${gg}/awards/teams/${team1}`, ck.cap1)).json()).toMatchObject({ canEdit: true, canInvite: false });
+    expect((await get(`${gg}/awards/teams/${team1}`, ck.admin)).json()).toMatchObject({ canInvite: true });
+    expect((await get(`${gg}/peace`, ck.cap1)).json().canSpeak).toBe(true);
+    expect((await get(`${gg}/my-passages`, ck.cap1)).json()).toMatchObject({ canSpeak: true, speakWhy: null });
+    expect((await get(`${gg}/quarry`, ck.cap1)).json().canWork).toBe(true);
+    await prisma.teamCityState.create({ data: { gameId, teamId: team1, nodeKey: city.key, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
+    const wallLive = await get(`${gg}/my-city/${city.key}/wall`, ck.cap1);
+    expect(wallLive.statusCode, wallLive.body).toBe(200);
+    expect(wallLive.json()).toMatchObject({ canPlan: true, canSubmitFor: true });
+    expect(wallLive.json().why).not.toBe("Игра завершена: изменения закрыты");
+
+    // Обход в идущей партии — как раньше: просроченный запрос прохода истекает, корабль тонет по сроку.
+    const otherCity = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: city.key } } });
+    const liveReq = await prisma.passageRequest.create({ data: { gameId, nodeKey: otherCity.key, requesterId: team2, ownerId: team1, expiresAt: new Date(Date.now() - 60_000) } });
+    const liveWreck = await prisma.wreck.create({ data: { gameId, q: 1, r: 1, sinkAt: new Date(Date.now() - 60_000) } });
+    await expirePassages(gameId);
+    await sinkDueWrecks(gameId);
+    expect((await prisma.passageRequest.findUniqueOrThrow({ where: { id: liveReq.id } })).status).toBe("EXPIRED");
+    expect((await prisma.wreck.findUniqueOrThrow({ where: { id: liveWreck.id } })).closedAt).not.toBeNull();
+    // Для проверки после конца: такие же, но их срок выйдет уже в завершённой партии.
+    ids.passage = (await prisma.passageRequest.create({ data: { gameId, nodeKey: otherCity.key, requesterId: team2, ownerId: team1, expiresAt: new Date(Date.now() + 1500) } })).id;
+    ids.wreck = (await prisma.wreck.create({ data: { gameId, q: 2, r: 2, sinkAt: new Date(Date.now() + 1500) } })).id;
+
     // Проверка не ходит в базу на каждое действие (владелец 03.12: игра тормозит): статус идущей партии — из памяти.
     expect(await gameClosed(gameId)).toBe(false);
     const reads = statusReads.n;
@@ -133,6 +161,8 @@ describe("завершённая игра закрыта для изменени
   }, 60_000);
 
   it("каждое изменение администратора, администратора платформы и участников — 409 finished, база не меняется", async () => {
+    // Люди у дела стёрты концом игры (purgePeople): строка, будто она осталась, — проверить, что «убрать» её не тронет.
+    personId = (await prisma.deedPerson.create({ data: { gameId, deedId, name: "Сосед у реки" } })).id;
     const before = await snapshot();
     const g = `/api/games/${gameId}`;
     const calls: Array<[string, Promise<{ statusCode: number; json: () => { error?: string; message?: string } }>]> = [];
@@ -142,7 +172,7 @@ describe("завершённая игра закрыта для изменени
     add("дело: править", req("PUT", `${g}/deeds/${deedId}`, ck.admin, { title: "Правка после конца" }));
     add("дело: удалить", req("DELETE", `${g}/deeds/${deedId}`, ck.admin));
     add("дело: люди — добавить", post(`${g}/deeds/${deedId}/people`, ck.admin, { name: "Ещё сосед" }));
-    add("дело: люди — убрать", req("DELETE", `${g}/deeds/${deedId}/people/${personId || "x"}`, ck.admin));
+    add("дело: люди — убрать", req("DELETE", `${g}/deeds/${deedId}/people/${personId}`, ck.admin));
     add("стандартный набор дел", post(`${g}/deeds/import-default`, ck.admin, { mode: "add" }));
     add("команда: создать", post(`${g}/teams`, ck.admin, { name: "Новая" }));
     add("приглашение", post(`${g}/teams/${team1}/invites`, ck.admin, { role: "MEMBER" }));
@@ -218,25 +248,29 @@ describe("завершённая игра закрыта для изменени
     expect((await get(`${g}/quarry`, ck.cap1)).json().canWork).toBe(false);
     expect((await get(`${g}/my-trades`, ck.cap1)).json().canTrade).toBe(false);
     // Свой город «Ковчега» — стена; город «Странников», до которого «Ковчег» дошёл, — вызов и осада.
-    await prisma.teamCityState.create({ data: { gameId, teamId: team1, nodeKey: ids.cityKey, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
     const wall = await get(`${g}/my-city/${ids.cityKey}/wall`, ck.cap1);
     expect(wall.statusCode, wall.body).toBe(200);
     expect(wall.json()).toMatchObject({ canPlan: false, canSubmitFor: false, canBuild: false, canCargo: false, why: "Игра завершена: изменения закрыты" });
     const other = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: ids.cityKey } }, orderBy: { key: "desc" } });
     await prisma.teamCityState.create({ data: { gameId, teamId: team2, nodeKey: other.key, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
-    await prisma.teamNodeState.create({ data: { teamId: team1, nodeKey: other.key } });
+    await prisma.teamNodeState.createMany({ data: [{ teamId: team1, nodeKey: other.key }], skipDuplicates: true });
     const war = await get(`${g}/my-city/${other.key}/war`, ck.cap1);
     expect(war.statusCode, war.body).toBe(200);
     expect(war.json()).toMatchObject({ canDeclare: false, reason: "Игра завершена: изменения закрыты", siege: { canDeclare: false, reason: "Игра завершена: изменения закрыты" } });
   });
 
-  it("обход не меняет завершённую партию: просроченный визит не освобождает город, срочный мир не кончается", async () => {
-    const city = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: ids.cityKey } } });
+  it("обход не меняет завершённую партию: визит, мир, запрос прохода и корабль с вышедшим сроком не тронуты", async () => {
+    const city = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: ids.cityKey } }, orderBy: { key: "asc" } });
     await prisma.teamCityState.create({ data: { gameId, teamId: team2, nodeKey: city.key, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
     const visit = await prisma.cityVisit.create({ data: { gameId, teamId: team2, nodeKey: city.key, bookCode: city.bookCode!, dueAt: new Date(Date.now() - 60_000) } });
     const peace = await prisma.peace.create({ data: { gameId, fromId: team1, toId: team2, status: "ACTIVE", days: 1, until: new Date(Date.now() - 60_000) } });
+    await new Promise((r) => setTimeout(r, 1600));
     await expireVisits(gameId);
     await expirePeaces(gameId);
+    await expirePassages(gameId);
+    await sinkDueWrecks(gameId);
+    expect((await prisma.passageRequest.findUniqueOrThrow({ where: { id: ids.passage } })).status).toBe("PENDING");
+    expect((await prisma.wreck.findUniqueOrThrow({ where: { id: ids.wreck } })).closedAt).toBeNull();
     expect((await prisma.cityVisit.findUniqueOrThrow({ where: { id: visit.id } })).status).toBe("PENDING");
     expect((await prisma.teamCityState.findUniqueOrThrow({ where: { teamId_nodeKey: { teamId: team2, nodeKey: city.key } } })).capturedAt).not.toBeNull();
     expect((await prisma.peace.findUniqueOrThrow({ where: { id: peace.id } })).status).toBe("ACTIVE");

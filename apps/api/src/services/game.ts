@@ -8,6 +8,7 @@ import { BOOKS } from "@lotw/domain";
 import { journal } from "./journal.js";
 import { withLock } from "./lock.js";
 import { markGameClosed } from "./gameOpen.js";
+import { recomputeAwards } from "./awards.js";
 import { rulesOf } from "./rules.js";
 import { gameEndMs, VICTORY_MS } from "./defeat.js";
 
@@ -76,7 +77,6 @@ export async function finishGame(gameId: string, reason: "last_team" | "time_lim
   if (!game || game.status !== "ACTIVE") return;
   // Последний пересчёт наград — пока партия идёт: после конца пересчёт ничего не пишет (решение владельца 03.12,
   // services/gameOpen.ts), а награды за сделанное до конца не должны потеряться из-за отложенного пересчёта.
-  const { recomputeAwards } = await import("./awards.js");
   await recomputeAwards(gameId).catch(() => 0);
   const now = new Date();
   // Завершает только идущую игру: обход сроков и кнопка администратора в одну секунду не завершают её дважды
