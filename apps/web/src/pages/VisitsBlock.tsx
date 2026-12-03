@@ -8,7 +8,7 @@ import { Chip } from "../components/Chip";
 import { TeamAvatar } from "../components/TeamAvatar";
 import { Tabs } from "../components/Tabs";
 import { EmptyState } from "../components/State";
-import { LinkList, ReturnBox, ReviewCard, useAutoRefresh } from "./SubmissionsBlock";
+import { LinkList, ReturnBox, ReviewCard, useAutoRefresh, useLocalFix } from "./SubmissionsBlock";
 import { HelpPopup } from "../components/Help";
 
 const BOOK_BY_CODE = new Map(BOOKS.map((b) => [b.code, b]));
@@ -22,15 +22,17 @@ const STATUS: Record<VisitStatus, { text: string; tone: "neutral" | "info" | "ok
 };
 
 /** Отчёты о визитах к адресатам (решение владельца 22.10): принять или не принять; не принят — город свободен. */
-export function VisitsBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: () => void }) {
+export function VisitsBlock({ gameId, version = 0, onDecided }: { gameId: string; version?: number; onDecided: (left?: number) => void }) {
   const { notify, confirm } = useUi();
   const [rows, setRows] = useState<Row[] | null>(() => ready<{ visits: Row[] }>(`/api/games/${gameId}/visits`)?.visits ?? null);
   const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<"open" | "closed">("open");
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const load = useCallback(() => apiReady<{ visits: Row[] }>(`/api/games/${gameId}/visits`).then((r) => { setRows(r.visits); setLoadError(false); }).catch(() => setLoadError(true)), [gameId]);
-  useAutoRefresh(load, version);
+  const listUrl = `/api/games/${gameId}/visits`;
+  const fix = useLocalFix<Row>(setRows);
+  const load = useCallback(() => { const since = fix.mark(); return apiReady<{ visits: Row[] }>(listUrl, { share: true }).then((r) => { setRows(fix.apply(r.visits, since)); setLoadError(false); }).catch(() => setLoadError(true)); }, [listUrl, fix]);
+  useAutoRefresh(load, version, gameId);
 
   async function decide(v: Row, approve: boolean, comment = "") {
     if (!approve) {
@@ -38,7 +40,7 @@ export function VisitsBlock({ gameId, version = 0, onDecided }: { gameId: string
       if (!ok) return;
     }
     setBusyId(v.id);
-    try { await api(`/api/games/${gameId}/visits/${v.id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); notify(approve ? t("Отчёт принят") : t("Отчёт не принят: город свободен")); setRejecting(null); await load(); onDecided(); }
+    try { await api(`/api/games/${gameId}/visits/${v.id}/decide`, { method: "POST", body: JSON.stringify({ approve, comment }) }); fix.add((rs) => rs.map((r) => (r.id === v.id && r.status === "SUBMITTED" ? { ...r, status: approve ? "APPROVED" : "REJECTED", adminComment: approve ? r.adminComment : comment } : r)), listUrl, "visits"); notify(approve ? t("Отчёт принят") : t("Отчёт не принят: город свободен")); setRejecting(null); onDecided(1); }
     catch (e) { notify(e instanceof ApiError ? e.message : t("Ошибка сети"), "bad"); }
     finally { setBusyId(null); }
   }

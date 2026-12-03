@@ -145,7 +145,7 @@ export function PassagesBlock({ gameId, version = 0 }: { gameId: string; version
   const [rows, setRows] = useState<PassageDto[] | null>(() => ready<{ passages: PassageDto[] }>(`/api/games/${gameId}/passages`)?.passages ?? null);
   const [filter, setFilter] = useState<"open" | "closed" | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  useEffect(() => { apiReady<{ passages: PassageDto[] }>(`/api/games/${gameId}/passages`).then((r) => setRows(r.passages)).catch(() => setRows([])); }, [gameId, version]);
+  useEffect(() => { apiReady<{ passages: PassageDto[] }>(`/api/games/${gameId}/passages`, { share: true }).then((r) => setRows(r.passages)).catch(() => setRows([])); }, [gameId, version]);
   const all = rows ?? [];
   const open = all.filter((r) => r.status === "PENDING"), closed = all.filter((r) => r.status !== "PENDING");
   // По умолчанию — «Открытые», даже если открытых нет (решение владельца 04.11).
