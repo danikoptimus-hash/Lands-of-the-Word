@@ -418,6 +418,9 @@ details.fold-card[open] > summary .chev { transform: rotate(180deg); }
 .passage-text li.covered { background: var(--success-soft); }
 
 /* Счётчики дела на картах (свободных · в работе): значки в строке метаданных. */
+/* Разделитель «·» стоит в конце предыдущего пункта, а не в начале следующего: при переносе строки он не остаётся одиноким в начале строки. */
+.deed-row .meta > span { white-space: nowrap; }
+.deed-row .meta > span:not(:last-child)::after { content: " ·"; }
 .deed-row .meta .on-map { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .deed-row .meta .on-map .i { width: 13px; height: 13px; color: var(--accent); margin-left: 3px; }
 
@@ -467,7 +470,12 @@ details.fold-card[open] > summary .chev { transform: rotate(180deg); }
 .admin-gear .i { color: var(--accent-ink); }
 .admin-gear.on { background: var(--accent-ink); color: var(--on-accent); }
 .admin-gear.on .i { color: var(--on-accent); }
-@media (max-width: 767px) { .admin-top { max-width: calc(100% - 76px); } }
+@media (max-width: 767px) {
+  .admin-top { max-width: calc(100% - 76px); }
+  /* Название игры не обрезается (правило экрана №9): плашка состояния уходит на вторую строку, а длинное название переносится. */
+  .admin-title { flex-wrap: wrap; row-gap: 2px; padding-top: var(--sp-1); padding-bottom: var(--sp-1); border-radius: var(--r-lg, 16px); }
+  .admin-title .name { white-space: normal; overflow-wrap: anywhere; }
+}
 /* Награды у администратора: список участников со значками. */
 .award-members .side.award-row { display: flex; flex-wrap: wrap; gap: 2px; justify-content: flex-end; max-width: 60%; }
 .award-members .award.sm .award-img { width: 36px; height: 36px; }

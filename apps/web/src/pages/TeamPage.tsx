@@ -304,6 +304,9 @@ export function TeamPage() {
   const navigate = useNavigate();
   /** Карта открыта кнопкой «К игре» с итогов: в истории есть запись итогов, и «К итогам» — шаг назад по ней (иначе «назад» браузера снова вёл бы в карту). Из книги сезона записи итогов нет — адрес заменяется на месте. */
   const reviewFromResults = useRef(false);
+  /** Строка «карта только для просмотра» висит несколько секунд после входа в карту и уходит: подписей городов она не закрывает. */
+  const [reviewNote, setReviewNote] = useState(true);
+  useEffect(() => { if (!review) { setReviewNote(true); return; } const tm = setTimeout(() => setReviewNote(false), 6000); return () => clearTimeout(tm); }, [review]);
   const [mapEl, setMapEl] = useState<HTMLDivElement | null>(null);
   // Закрыта ли карта большим листом: слои карты под листом можно не рисовать (lib/mapCover.ts; режим выбирает владелец по образцу).
   useMapCover(mapEl);
@@ -1270,7 +1273,7 @@ export function TeamPage() {
           )}
         </div>}
         {!review && milestone && <MilestoneCard code={milestone} onOpen={() => { closeMilestone(); openAwards(); }} onClose={closeMilestone} />}
-        {standings?.status === "FINISHED" && (
+        {review ? (reviewNote && <div className="finish-banner review-note" role="status"><span>{t("Игра завершена — карта только для просмотра")}</span></div>) : standings?.status === "FINISHED" && (
           <div className="finish-banner" role="status"><Icon name="trophy" /><span>{winner ? t("Игра завершена: победила «{team}»", { team: winner }) : t("Игра завершена")}</span></div>
         )}
 

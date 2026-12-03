@@ -916,4 +916,5 @@ export const PLAYER: Record<string, string> = {
   "{user} положил(а) в стену города {book} блок из груза корабля. Толщина стены — {n} стихов": "{user} laid a block from the ship’s cargo into the wall of {book}. Wall thickness — {n} verses",
   "тёсаных камней: {n}": "hewn stones: {n}", "блоков для стен: {n}": "wall blocks: {n}",
   "К итогам": "Back to results",
+  "Игра завершена — карта только для просмотра": "Game over — the map is view-only",
 };

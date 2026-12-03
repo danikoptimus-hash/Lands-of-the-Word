@@ -156,11 +156,11 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
                 {d.description && <span className={"deed-desc small" + (open ? " open" : "")}>{withBook(d.description)}</span>}
                 <span className="meta">
                   <span>{PROOF_LABEL[d.proofType]}</span>
-                  {d.siegePoints != null && <span>· {t("осада: {n} б.", { n: d.siegePoints })}</span>}
-                  {!d.quarry && !d.wreck && <span title={t("Вероятность появления на новой дороге")}>· {d.chance}%</span>}
+                  {d.siegePoints != null && <span>{t("осада: {n} б.", { n: d.siegePoints })}</span>}
+                  {!d.quarry && !d.wreck && <span title={t("Вероятность появления на новой дороге")}>{d.chance}%</span>}
                   {/* Две цифры по делу (решение владельца 04.10): сколько таких дел сейчас свободно на картах команд и сколько взято в работу. */}
-                  {!d.quarry && !d.wreck && d.onMap && <span className="on-map" title={t("На картах команд: свободных {a}, в работе {b}", { a: d.onMap.free, b: d.onMap.taken }) + (d.onMap.sea ? ` · ${t("из них в море (корабль у порта): {n}", { n: d.onMap.sea })}` : "")}>· <Icon name="scroll" />{d.onMap.free} <Icon name="user" />{d.onMap.taken}{d.onMap.sea ? <> <Icon name="ship" />{d.onMap.sea}</> : null}</span>}
-                  {d.bookCodes.length > 0 && <span>· <Chip icon="book" title={d.bookCodes.map(bookName).join(", ")}>{plural(d.bookCodes.length, [t("книга"), t("книги"), t("книг")])}</Chip></span>}
+                  {!d.quarry && !d.wreck && d.onMap && <span className="on-map" title={t("На картах команд: свободных {a}, в работе {b}", { a: d.onMap.free, b: d.onMap.taken }) + (d.onMap.sea ? ` · ${t("из них в море (корабль у порта): {n}", { n: d.onMap.sea })}` : "")}><Icon name="scroll" />{d.onMap.free} <Icon name="user" />{d.onMap.taken}{d.onMap.sea ? <> <Icon name="ship" />{d.onMap.sea}</> : null}</span>}
+                  {d.bookCodes.length > 0 && <span><Chip icon="book" title={d.bookCodes.map(bookName).join(", ")}>{plural(d.bookCodes.length, [t("книга"), t("книги"), t("книг")])}</Chip></span>}
                   {/* Направление в списке не показывается (решение владельца 05.10): поле остаётся в форме и в данных. */}
                 </span>
               </div>

@@ -9,7 +9,6 @@ import { Icon } from "../components/Icon";
 import { Chip } from "../components/Chip";
 import { TeamAvatar } from "../components/TeamAvatar";
 import { UserAvatar } from "../components/UserAvatar";
-import { Back } from "../components/Back";
 import { Help } from "../components/Help";
 import { StatChip } from "../components/StatChip";
 import { useMediaQuery } from "../lib/media";
@@ -369,9 +368,14 @@ export function useGameHome(id: string): string | null {
   return admin === null ? null : admin ? `/games/${id}` : `/games/${id}/team?karta=1`;
 }
 
-/** «К игре» книги сезона: пока роль не известна — неактивная подпись, а не ссылка, которая могла бы привести не туда. */
-function GameBack({ to }: { to: string | null }) {
-  return to ? <Back to={to} label={t("К игре")} /> : <span className="crumb ghost" aria-disabled="true" style={{ opacity: 0.5, pointerEvents: "none" }}><Icon name="back" />{t("К игре")}</span>;
+/**
+ * «К игре» книги сезона — настоящая кнопка (замечание владельца 03.12: «должна быть кнопка нормальная, крупная к игре»):
+ * залитая, со значком карты, не ниже зоны нажатия; внизу книги — во всю ширину. Пока роль не известна — неактивная,
+ * а не ссылка, которая могла бы привести не туда.
+ */
+function GameBack({ to, block = false }: { to: string | null; block?: boolean }) {
+  const cls = "btn" + (block ? " block" : "");
+  return to ? <Link to={to} className={cls}><Icon name="map" />{t("К игре")}</Link> : <span className={cls} aria-disabled="true"><Icon name="map" />{t("К игре")}</span>;
 }
 
 /** «Книга сезона»: страница для показа и печати. */
@@ -437,7 +441,7 @@ export function SeasonBookPage() {
           {chronicles.map((c) => <div key={c.id} className="book-chronicle"><div className="muted">{fmtDate(c.at, { time: false })}</div>{c.text.split("\n").map((l, i) => <p key={i}>{l}</p>)}</div>)}
         </section>
       )}
-      {home && <p className="no-print mt-3"><Link to={home}>{t("К игре")}</Link></p>}
+      <div className="no-print actions"><GameBack to={home} block /></div>
     </div>
   );
 }

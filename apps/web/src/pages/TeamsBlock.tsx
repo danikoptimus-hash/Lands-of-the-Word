@@ -165,8 +165,10 @@ export function TeamsBlock({ gameId, teamCount, status, version = 0, onChange, g
                           Заместитель — маленькая звезда над значком роли, как у участников в составе (решение владельца 04.11). */}
                       {m.role !== "CAPTAIN" && (
                         <span className="role-slot">
-                          {m.role === "DEPUTY" && <span className="deputy-star" title={TEAM_ROLE_LABEL.DEPUTY}><Icon name="star" /><span className="sr-only">{TEAM_ROLE_LABEL.DEPUTY}</span></span>}
-                          {closed ? (m.gameRole !== "NONE" ? <Chip tone="info" icon={GAME_ROLE_ICON[m.gameRole]} title={GAME_ROLE_LABEL[m.gameRole]}><span className="sr-only">{GAME_ROLE_LABEL[m.gameRole]}</span></Chip> : null) : <button type="button" className={"chip-btn role-pick icon-only" + (m.gameRole === "NONE" ? " none" : "")} aria-label={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} title={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} aria-expanded={picking} onClick={() => setPick(picking ? null : m.user.id)}>
+                          {m.role === "DEPUTY" && (!closed || m.gameRole !== "NONE") && <span className="deputy-star" title={TEAM_ROLE_LABEL.DEPUTY}><Icon name="star" /><span className="sr-only">{TEAM_ROLE_LABEL.DEPUTY}</span></span>}
+                          {closed ? (m.gameRole !== "NONE"
+                            ? <span className="chip-btn icon-only static" title={GAME_ROLE_LABEL[m.gameRole]}><Chip tone="info" icon={GAME_ROLE_ICON[m.gameRole]}><span className="sr-only">{GAME_ROLE_LABEL[m.gameRole]}</span></Chip></span>
+                            : m.role === "DEPUTY" ? <span className="chip-btn icon-only static" title={TEAM_ROLE_LABEL.DEPUTY}><Chip tone="accent" icon="star"><span className="sr-only">{TEAM_ROLE_LABEL.DEPUTY}</span></Chip></span> : null) : <button type="button" className={"chip-btn role-pick icon-only" + (m.gameRole === "NONE" ? " none" : "")} aria-label={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} title={m.gameRole === "NONE" ? t("без роли") : GAME_ROLE_LABEL[m.gameRole]} aria-expanded={picking} onClick={() => setPick(picking ? null : m.user.id)}>
                             <Chip tone={m.gameRole === "NONE" ? "neutral" : "info"} icon={m.gameRole === "NONE" ? "user" : GAME_ROLE_ICON[m.gameRole]}><Icon name="chevron" className="chev" /></Chip>
                           </button>}
                         </span>
