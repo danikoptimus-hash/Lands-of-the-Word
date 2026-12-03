@@ -140,13 +140,13 @@ export function DeedsBlock({ gameId, version = 0, onChange, mode = "roads", onSh
       {/* Пояснение — за вопросительным знаком (решение владельца 06.11: «спрятать в вопросительный знак»). */}
       {inWreck && <p className="hint mt-2 with-help"><span>{t("Как это работает")}</span><Help>{t("Дело для разбитого корабля: на карте всех команд у берега появляется корабль с этим заданием, его могут сдать несколько команд, за принятое задание капитан благодарит грузом. Удалите дело — корабль затонет; когда корабль тонет по сроку, дело удаляется само.")}</Help></p>}
       {inQuarry && <p className="hint mt-2">{t("Общие дела всей команды: сдаёт капитан, заместитель или летописец в Каменоломне на карте, всегда доступны. Принятое дело даёт камни, камень мостит одну свободную дорогу — куда, решает команда.")}</p>}
-      {!inQuarry && !inWreck && roads && roads.length > 0 && roads.length < recommended && <p className="note warn"><Icon name="alert" /><span>{t("Рекомендуется не меньше {n} дел, иначе они начнут повторяться.", { n: recommended })}</span></p>}
+      {!closed && !inQuarry && !inWreck && roads && roads.length > 0 && roads.length < recommended && <p className="note warn"><Icon name="alert" /><span>{t("Рекомендуется не меньше {n} дел, иначе они начнут повторяться.", { n: recommended })}</span></p>}
       {loadError ? <ErrorState onRetry={() => void load()} /> : !shown ? <LoadingState /> : shown.length === 0 ? (
         inQuarry
-          ? <EmptyState icon="stone" text={t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="stone" text={closed ? t("Дел нет.") : t("Общих дел пока нет. Они есть в стандартном наборе, или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
           : inWreck
-          ? <EmptyState icon="ship" text={t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={closed ? undefined : <button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
-          : <EmptyState icon="scroll" text={t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
+          ? <EmptyState icon="ship" text={closed ? t("Дел нет.") : t("Дел для разбитого корабля пока нет. Добавьте дело — на карте всех команд появится корабль.")} action={closed ? undefined : <button type="button" className="secondary" onClick={openNew}><Icon name="plus" />{t("Новое дело")}</button>} />
+          : <EmptyState icon="scroll" text={closed ? t("Дел нет.") : t("Дел пока нет. Возьмите стандартный набор как заготовку или добавьте свои.")} action={closed ? undefined : <button type="button" className="secondary" onClick={() => void importDefault()} disabled={busy}><Icon name="sparkle" />{t("Стандартный набор")}</button>} />
       ) : (
         <ul className="list">
           {shown.map((d) => { const open = expanded.has(d.id); return (

@@ -188,6 +188,33 @@ describe("завершённая игра закрыта для изменени
     expect((await post(`/api/games/${gameId}/attention/seen`, ck.cap1, { kind: "arrival", refId: "x1" })).statusCode).toBe(200);
   });
 
+  it("признаки «можно сделать» в ответах чтения ложные: кнопок, которые ответят отказом, на экране нет", async () => {
+    const g = `/api/games/${gameId}`;
+    const team = await get(`${g}/awards/teams/${team1}`, ck.cap1);
+    expect(team.statusCode).toBe(200);
+    expect(team.json()).toMatchObject({ canEdit: false, canInvite: false });
+    expect((await get(`${g}/awards/teams/${team1}`, ck.admin)).json()).toMatchObject({ canEdit: false, canInvite: false });
+    const peace = await get(`${g}/peace`, ck.cap1);
+    expect(peace.statusCode).toBe(200);
+    expect(peace.json().canSpeak).toBe(false);
+    expect((peace.json().teams as Array<{ breakable: boolean }>).every((t) => !t.breakable)).toBe(true);
+    const passages = await get(`${g}/my-passages`, ck.cap1);
+    expect(passages.json()).toMatchObject({ canSpeak: false, speakWhy: "Игра завершена: изменения закрыты" });
+    expect((await get(`${g}/quarry`, ck.cap1)).json().canWork).toBe(false);
+    expect((await get(`${g}/my-trades`, ck.cap1)).json().canTrade).toBe(false);
+    // Свой город «Ковчега» — стена; город «Странников», до которого «Ковчег» дошёл, — вызов и осада.
+    await prisma.teamCityState.create({ data: { gameId, teamId: team1, nodeKey: ids.cityKey, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
+    const wall = await get(`${g}/my-city/${ids.cityKey}/wall`, ck.cap1);
+    expect(wall.statusCode, wall.body).toBe(200);
+    expect(wall.json()).toMatchObject({ canPlan: false, canSubmitFor: false, canBuild: false, canCargo: false, why: "Игра завершена: изменения закрыты" });
+    const other = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: ids.cityKey } }, orderBy: { key: "desc" } });
+    await prisma.teamCityState.create({ data: { gameId, teamId: team2, nodeKey: other.key, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });
+    await prisma.teamNodeState.create({ data: { teamId: team1, nodeKey: other.key } });
+    const war = await get(`${g}/my-city/${other.key}/war`, ck.cap1);
+    expect(war.statusCode, war.body).toBe(200);
+    expect(war.json()).toMatchObject({ canDeclare: false, reason: "Игра завершена: изменения закрыты", siege: { canDeclare: false, reason: "Игра завершена: изменения закрыты" } });
+  });
+
   it("обход не меняет завершённую партию: просроченный визит не освобождает город, срочный мир не кончается", async () => {
     const city = await prisma.mapNode.findFirstOrThrow({ where: { gameId, kind: "CITY", NOT: { key: ids.cityKey } } });
     await prisma.teamCityState.create({ data: { gameId, teamId: team2, nodeKey: city.key, orderSolved: true, capturedAt: new Date(), firstCapturedAt: new Date() } });

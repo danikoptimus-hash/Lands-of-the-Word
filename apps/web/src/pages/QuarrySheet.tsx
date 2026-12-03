@@ -118,7 +118,7 @@ export function QuarrySheet({ gameId, container, onClose }: { gameId: string; co
 }
 
 /** Каменоломня глазами администратора: камни у команд и сколько сдач ждёт проверки (сами сдачи — в «Проверке»). */
-export function AdminQuarrySheet({ gameId, container, onClose, onReview }: { gameId: string; container: HTMLElement | null; onClose: () => void; onReview?: () => void }) {
+export function AdminQuarrySheet({ gameId, container, onClose, onReview, closed = false }: { /** Игра завершена (решение владельца 03.12): дела Каменоломни только читаются, к проверке не ведёт. */ closed?: boolean; gameId: string; container: HTMLElement | null; onClose: () => void; onReview?: () => void }) {
   const [teams, setTeams] = useState<Array<{ id: string; name: string; color: string; avatarId?: string | null; stones?: number }> | null>(null);
   const [pending, setPending] = useState<number | null>(null);
   const load = useCallback(() => Promise.all([
@@ -135,9 +135,9 @@ export function AdminQuarrySheet({ gameId, container, onClose, onReview }: { gam
           {teams.map((tm) => <li key={tm.id}><div className="main"><span className="title" style={{ ["--team" as string]: tm.color }}>{tm.name}</span></div><div className="side"><Chip tone="accent" icon="stone">{tm.stones ?? 0}</Chip></div></li>)}
         </ul>
       )}
-      {pending != null && pending > 0 && <div className="actions mt-2"><button type="button" className="secondary sm" onClick={onReview}><Icon name="check" />{t("На проверке: {n}", { n: pending })}</button></div>}
+      {!closed && pending != null && pending > 0 && <div className="actions mt-2"><button type="button" className="secondary sm" onClick={onReview}><Icon name="check" />{t("На проверке: {n}", { n: pending })}</button></div>}
       {/* Дела Каменоломни живут здесь, а не в разделе «Дела» (решение владельца 05.10). */}
-      <div className="mt-3"><DeedsBlock gameId={gameId} mode="quarry" /></div>
+      <div className="mt-3"><DeedsBlock gameId={gameId} mode="quarry" closed={closed} /></div>
     </Sheet>
   );
 }

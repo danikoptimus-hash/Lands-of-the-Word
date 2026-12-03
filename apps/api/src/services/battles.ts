@@ -6,6 +6,7 @@ import { loadBook, randomPassage } from "./bible.js";
 import { loadCityContent } from "./cities.js";
 import { notifyTeam } from "./notify.js";
 import { fmtDate, fmtDay, msg } from "./i18n.js";
+import { FINISHED_MESSAGE } from "./gameOpen.js";
 import { checkLastTeam, checkTimeLimits } from "./game.js";
 import { expirePassages } from "../routes/diplomacy.js";
 import { onCityOwned, returnStaleTasks } from "./teamMap.js";
@@ -595,7 +596,10 @@ export async function warOptions(gameId: string, teamId: string, nodeKey: string
     prisma.battle.findFirst({ where: { gameId, nodeKey, attackerId: teamId, status: { in: ["QUEUED", "ATTACK", "DEFENSE"] } } }),
     gameRules(gameId),
   ]);
-  const celebrating = (await prisma.game.findUnique({ where: { id: gameId }, select: { victoryAt: true } }))?.victoryAt != null;
+  const gameRow = await prisma.game.findUnique({ where: { id: gameId }, select: { victoryAt: true, status: true, deletedAt: true } });
+  const celebrating = gameRow?.victoryAt != null;
+  // Завершённая игра: вызова нет и кнопки нет (решение владельца 03.12, services/gameOpen.ts).
+  const finished = gameRow?.status === "FINISHED" || gameRow?.deletedAt != null;
   const penalty = state?.attackPenalty ?? 0;
   const minBid = minBidFor(node.defenseLevel, penalty, rules);
   // Предел ответа (решение владельца 31.10): ставка не выше того, что хранители могут ответить, — участники × стихи книги.
@@ -606,7 +610,8 @@ export async function warOptions(gameId: string, teamId: string, nodeKey: string
   const studied = Boolean(content && state?.orderSolved && content.tasks.every((_, i) => state!.doneTasks.includes(i)));
   const locked = isLocked(node);
   let reason: string | null = null;
-  if (celebrating) reason = "Празднование победы: вызовов и осад больше нет";
+  if (finished) reason = FINISHED_MESSAGE;
+  else if (celebrating) reason = "Празднование победы: вызовов и осад больше нет";
   else if (node.ruined) reason = "Город опустел: его берут, решив задания, без ключа и без испытания";
   else if (!owner) reason = "Город свободен: его берут ключом из конверта, а не испытанием";
   else if (owner.teamId === teamId) reason = "Это ваш город";

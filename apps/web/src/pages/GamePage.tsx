@@ -192,7 +192,7 @@ export function GamePage() {
     <div className={"admin-screen" + (open ? " with-popup" : "")} ref={setScreenEl}>
       <div className="admin-map-area">
         {hasMap ? (
-          <AdminMap fullscreen at={at} gameId={game.id} timeZone={(game.settings as { rules?: { timeZone?: string } }).rules?.timeZone} storms={(game.settings as { rules?: { storms?: StormSlot[] } }).rules?.storms} hexes={hexes} nodes={nodes} edges={edges} progress={shown} cities={shownCities} battles={at ? [] : progress?.battles ?? null} victory={progress?.victory ?? null} version={version} onReview={() => setTab("review")} focus={mapFocus} />
+          <AdminMap fullscreen at={at} gameId={game.id} timeZone={(game.settings as { rules?: { timeZone?: string } }).rules?.timeZone} storms={(game.settings as { rules?: { storms?: StormSlot[] } }).rules?.storms} hexes={hexes} nodes={nodes} edges={edges} progress={shown} cities={shownCities} battles={at ? [] : progress?.battles ?? null} victory={progress?.victory ?? null} version={version} onReview={game.status === "FINISHED" ? undefined : () => setTab("review")} closed={game.status === "FINISHED"} focus={mapFocus} />
         ) : (
           <div className="admin-empty">
             <div className="card">

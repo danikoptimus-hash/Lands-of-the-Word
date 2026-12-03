@@ -333,7 +333,7 @@ export function JournalAdmin({ gameId, version, active, onShowOnMap }: { gameId:
   const [reportId, setReportId] = useState<string | null>(null);
   return (
     <div className="card">
-      {reportId && <TaskReportSheet gameId={gameId} taskId={reportId} onClose={() => setReportId(null)} onShowOnMap={onShowOnMap ? (f) => { setReportId(null); onShowOnMap(f); } : undefined} />}
+      {reportId && <TaskReportSheet gameId={gameId} taskId={reportId} closed={!active} onClose={() => setReportId(null)} onShowOnMap={onShowOnMap ? (f) => { setReportId(null); onShowOnMap(f); } : undefined} />}
       <div className="card-head">
         <h2><span className="ico"><Icon name="scroll" /></span>{t("Журнал событий")}<Help>{t("Все события игры по порядку: дела, города, испытания, мир, визиты. Нажатие на запись о сдаче открывает отчёт.")}</Help></h2>
       </div>

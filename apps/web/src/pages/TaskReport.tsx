@@ -32,7 +32,7 @@ export function ReconsiderButton({ gameId, taskId, onDone }: { gameId: string; t
   return <div className="actions"><button type="button" disabled={busy} onClick={() => void accept()}><Icon name="check" />{t("Принять после пересмотра")}</button></div>;
 }
 
-export function TaskReportSheet({ gameId, taskId, container, onClose, onReview, onShowOnMap }: { gameId: string; taskId: string; container?: HTMLElement | null; onClose: () => void; onReview?: () => void; /** Кнопка карты (просьба владельца 20.10): показать сторону дела на карте администратора. */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
+export function TaskReportSheet({ gameId, taskId, container, onClose, onReview, onShowOnMap, closed = false }: { /** Игра завершена (решение владельца 03.12): отчёт только читается — «Принять после пересмотра» нет. */ closed?: boolean; gameId: string; taskId: string; container?: HTMLElement | null; onClose: () => void; onReview?: () => void; /** Кнопка карты (просьба владельца 20.10): показать сторону дела на карте администратора. */ onShowOnMap?: (f: { teamId: string; taskId: string; fromKey: string; toKey: string }) => void }) {
   const [task, setTask] = useState<AdminTaskDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -60,7 +60,7 @@ export function TaskReportSheet({ gameId, taskId, container, onClose, onReview, 
           {task.links.length > 0 && <div className="proof-links"><LinkList links={task.links} kind={linkKind(task.deed.proofType)} /></div>}
           {task.note ? <p className="mt-2 report-text">{task.note}</p> : task.status !== "TAKEN" && task.links.length === 0 && <p className="muted small mt-2">{t("Текста отчёта нет.")}</p>}
           {task.status === "REJECTED" && task.adminComment && <div className="note bad"><Icon name="alert" /><span>{t("Возвращено с комментарием: «{comment}»", { comment: task.adminComment })}</span></div>}
-          {task.status === "REJECTED" && <ReconsiderButton gameId={gameId} taskId={task.id} onDone={() => setTick((n) => n + 1)} />}
+          {!closed && task.status === "REJECTED" && <ReconsiderButton gameId={gameId} taskId={task.id} onDone={() => setTick((n) => n + 1)} />}
           {task.status === "SUBMITTED" && onReview && <div className="actions"><button type="button" className="secondary" onClick={() => { onClose(); onReview(); }}><Icon name="check" />{t("Открыть в Проверке")}</button></div>}
         </>
       )}

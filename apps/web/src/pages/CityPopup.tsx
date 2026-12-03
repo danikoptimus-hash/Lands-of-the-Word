@@ -300,7 +300,7 @@ export function CityPopup({ gameId, nodeKey, teamId, isCaptain, canAlly, version
   const nightEmpty = Boolean(sleeping && city?.content && (task || !(foreign || city.owner || city.state.capturedAt)));
   // Текст заданий города не выделяется и не копируется ни мышью, ни долгим нажатием (решение владельца 02.10): поля ввода — исключение.
   return (
-    <Sheet size={planFull ? "full" : "md"} container={container} onClose={onClose} head={head} className={"city-sheet no-copy" + (planFull ? " plan-full" : "") + (nightEmpty ? " night-only" : "")}>
+    <Sheet size={planFull ? "full" : "md"} container={container} onClose={onClose} head={head} className={"city-sheet no-copy" + (planFull ? " plan-full" : "") + (nightEmpty || readOnly ? " night-only" : "")}>
       {error && <p className="error" role="alert">{error}</p>}
       {!city && !error && !readOnly && <LoadingState rows={4} />}
       {city && !city.content && <div className="note warn"><Icon name="alert" /><span>{t("Задания для книги «{book}» ещё готовятся. Город пока нельзя взять.", { book: book?.nameRu ?? "" })}</span></div>}
