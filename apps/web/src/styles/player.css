@@ -51,7 +51,7 @@
 .finish-banner { position: absolute; left: 50%; top: calc(var(--sp-3) + var(--safe-top) + 56px); transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 2 * var(--sp-4)); padding: var(--sp-2) var(--sp-4); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--success); color: var(--success); font-weight: 600; font-size: var(--fs-sm); line-height: var(--lh-ui); box-shadow: var(--shadow-1); }
 .finish-banner .i { flex: none; }
 /* Карта завершённой игры: узкая строка под шапкой, жестам не мешает (03.12). */
-.finish-banner.review-note { padding: 2px var(--sp-3); font-size: var(--fs-sm); pointer-events: none; opacity: .92; top: calc(var(--sp-3) + var(--safe-top) + 52px); }
+.finish-banner.review-note { padding: 2px var(--sp-3); font-size: var(--fs-sm); pointer-events: none; opacity: .92; top: calc(var(--sp-3) + var(--safe-top) + 52px); left: 0; right: 0; margin-inline: auto; transform: none; width: max-content; justify-content: center; text-align: center; }
 
 /* Слой карты: цвета только из токенов; цвета команд приходят из данных атрибутами. */
 .hex-fog { stroke: none; }
